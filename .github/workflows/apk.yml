@@ -33,6 +33,11 @@ jobs:
       - name: Rust-bibliotheek bouwen (libdartscheme.so)
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export ANDROID_JAR="$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          export ANDROID_BUILD_TOOLS_VERSION="$(basename "$BT")"
+          export ANDROID_D8_JAR="${BT}lib/d8.jar"
+          echo "android.jar: $ANDROID_JAR  build-tools: $ANDROID_BUILD_TOOLS_VERSION"
           cargo ndk -t arm64-v8a -P 28 -o android/app/src/main/jniLibs build --release --lib
 
       - uses: gradle/actions/setup-gradle@v4
