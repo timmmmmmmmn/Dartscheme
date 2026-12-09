@@ -1,0 +1,335 @@
+//! Opslag, verversen en meldingslogica (gedeeld door app en achtergrond-alarm).
+
+use crate::model::{pair_key, round_name, same_player, Match, NewsItem, Status};
+use crate::{schedule, sofa};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub static LOCK: Mutex<()> = Mutex::new(());
+
+fn d_true() -> bool {
+    true
+}
+fn d_lead() -> u32 {
+    15
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Store {
+    #[serde(default)]
+    pub players: Vec<String>,
+    #[serde(default)]
+    pub matches: Vec<String>,
+    #[serde(default = "d_lead")]
+    pub lead: u32,
+    #[serde(default = "d_true")]
+    pub notify_live: bool,
+    #[serde(default)]
+    pub notify_sets: bool,
+    #[serde(default)]
+    pub notify_all_results: bool,
+    #[serde(default)]
+    pub ids: Option<(i64, i64)>,
+    #[serde(default = "d_true")]
+    pub auto_update: bool,
+    #[serde(default)]
+    pub update_checked: i64,
+    #[serde(default)]
+    pub states: HashMap<String, (Status, u8, u8)>,
+    #[serde(default)]
+    pub reminded: Vec<String>,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        serde_json::from_str("{}").unwrap()
+    }
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct Cache {
+    pub matches: Vec<Match>,
+    #[serde(default)]
+    pub news: Vec<NewsItem>,
+    #[serde(default)]
+    pub updated: i64,
+    #[serde(default)]
+    pub news_updated: i64,
+}
+
+fn path(dir: &Path, f: &str) -> PathBuf {
+    dir.join(f)
+}
+
+fn read<T: for<'a> Deserialize<'a> + Default>(p: PathBuf) -> T {
+    std::fs::read(&p)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write<T: Serialize>(p: PathBuf, v: &T) {
+    if let Ok(b) = serde_json::to_vec(v) {
+        let tmp = p.with_extension("tmp");
+        if std::fs::write(&tmp, b).is_ok() {
+            let _ = std::fs::rename(tmp, p);
+        }
+    }
+}
+
+pub fn load_store(dir: &Path) -> Store {
+    read(path(dir, "store.json"))
+}
+pub fn save_store(dir: &Path, s: &Store) {
+    write(path(dir, "store.json"), s)
+}
+pub fn load_cache(dir: &Path) -> Cache {
+    let mut c: Cache = read(path(dir, "cache.json"));
+    if c.matches.is_empty() {
+        c.matches = schedule::first_round();
+    }
+    c
+}
+pub fn save_cache(dir: &Path, c: &Cache) {
+    write(path(dir, "cache.json"), c)
+}
+
+pub fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+fn discover_dates() -> Vec<String> {
+    let today = chrono::Utc::now().date_naive();
+    let mut v = vec![today.format("%Y-%m-%d").to_string()];
+    for d in ["2026-12-11", "2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20"] {
+        if !v.iter().any(|x| x == d) {
+            v.push(d.into());
+        }
+    }
+    v
+}
+
+/// Haal live data op en verwerk in de cache. `full` = hele seizoen, anders alleen live.
+pub fn refresh(dir: &Path, store: &mut Store, cache: &mut Cache, full: bool) -> Result<(), String> {
+    let a = sofa::agent();
+    if store.ids.is_none() {
+        store.ids = sofa::discover(&a, &discover_dates())?;
+    }
+    let mut events = Vec::new();
+    if full {
+        if let Some((u, s)) = store.ids {
+            events = sofa::season_events(&a, u, s)?;
+        }
+    }
+    if let Ok(live) = sofa::live_events(&a) {
+        events.extend(live);
+    }
+    sofa::merge(&mut cache.matches, &events);
+    cache.updated = now();
+    save_cache(dir, cache);
+    Ok(())
+}
+
+pub fn refresh_news(cache: &mut Cache) -> Result<(), String> {
+    let a = sofa::agent();
+    cache.news = crate::news::fetch(&a)?;
+    cache.news_updated = now();
+    Ok(())
+}
+
+pub fn is_followed(store: &Store, m: &Match) -> bool {
+    store.matches.contains(&m.key()) || store.players.iter().any(|p| m.has(p))
+}
+
+pub fn player_followed(store: &Store, name: &str) -> bool {
+    store.players.iter().any(|p| same_player(p, name))
+}
+
+/// Is speler nog in het toernooi?
+pub fn alive(matches: &[Match], name: &str) -> bool {
+    !matches.iter().any(|m| {
+        m.status == Status::Finished
+            && ((m.winner == 2 && same_player(&m.p1, name)) || (m.winner == 1 && same_player(&m.p2, name)))
+    })
+}
+
+fn nid(s: &str) -> i32 {
+    let mut h: u32 = 2166136261;
+    for b in s.bytes() {
+        h = (h ^ b as u32).wrapping_mul(16777619);
+    }
+    (h & 0x7fff_ffff) as i32
+}
+
+pub struct Note {
+    pub id: i32,
+    pub title: String,
+    pub body: String,
+    pub live: bool,
+    /// knop "Kijk op Viaplay" tonen
+    pub watch: bool,
+}
+
+pub fn score(m: &Match) -> String {
+    format!("{} {} – {} {}", m.p1, m.s1.unwrap_or(0), m.s2.unwrap_or(0), m.p2)
+}
+
+/// Achtergrondcontrole. Geeft (seconden tot volgende controle, 0 = stoppen) en meldingen.
+pub fn check(dir: &Path) -> (i64, Vec<Note>) {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut store = load_store(dir);
+    let mut cache = load_cache(dir);
+    let any = !store.players.is_empty() || !store.matches.is_empty() || store.notify_all_results;
+    if !any {
+        return (0, vec![]);
+    }
+    let fetched = refresh(dir, &mut store, &mut cache, true).is_ok();
+    let t = now();
+    let mut notes = Vec::new();
+
+    for m in &cache.matches {
+        let followed = is_followed(&store, m);
+        if !followed && !store.notify_all_results {
+            continue;
+        }
+        let key = m.key();
+        let est = m.estimate();
+        // Herinnering vooraf
+        if followed && m.status == Status::Upcoming && !store.reminded.contains(&key) {
+            let at = est - store.lead as i64 * 60;
+            if t >= at && t < est + 3600 {
+                let mins = ((est - t).max(0) + 59) / 60;
+                notes.push(Note {
+                    id: nid(&format!("r{key}")),
+                    title: format!("🎯 {} – {}", m.p1, m.p2),
+                    body: if mins > 0 {
+                        format!("{} · verwacht over ± {} min ({})", round_name(m.round), mins, crate::fmt_time(est))
+                    } else {
+                        format!("{} · kan elk moment beginnen", round_name(m.round))
+                    },
+                    live: false,
+                    watch: true,
+                });
+                store.reminded.push(key.clone());
+            }
+        }
+        if !fetched {
+            continue;
+        }
+        let now_state = (m.status, m.s1.unwrap_or(0), m.s2.unwrap_or(0));
+        let prev = store.states.get(&key).copied();
+        if prev == Some(now_state) {
+            continue;
+        }
+        let prev_status = prev.map(|p| p.0).unwrap_or(Status::Upcoming);
+        if store.notify_live || !followed {
+            match m.status {
+                Status::Live if followed && prev_status == Status::Upcoming => notes.push(Note {
+                    id: nid(&format!("l{key}")),
+                    title: format!("🔴 Begonnen: {} – {}", m.p1, m.p2),
+                    body: format!("{} · best of {} sets", round_name(m.round), crate::model::best_of(m.round)),
+                    live: true,
+                    watch: true,
+                }),
+                Status::Live if followed && store.notify_sets && prev.is_some() => notes.push(Note {
+                    id: nid(&format!("l{key}")),
+                    title: "Setstand".into(),
+                    body: score(m),
+                    live: true,
+                    watch: true,
+                }),
+                Status::Finished if prev_status != Status::Finished && prev.is_some() || (prev.is_none() && followed && m.start.map_or(false, |s| t - s < 6 * 3600)) => {
+                    let w = match m.winner {
+                        1 => format!("{} wint", m.p1),
+                        2 => format!("{} wint", m.p2),
+                        _ => "Afgelopen".into(),
+                    };
+                    notes.push(Note {
+                        id: nid(&format!("l{key}")),
+                        title: format!("🏁 {w}"),
+                        body: format!("{} · {}", score(m), round_name(m.round)),
+                        live: true,
+                        watch: false,
+                    })
+                }
+                _ => {}
+            }
+        }
+        store.states.insert(key, now_state);
+    }
+
+    // Volgende controle bepalen
+    let mut next: Option<i64> = None;
+    let mut cand = |x: i64| {
+        let x = x.max(t + 60);
+        next = Some(next.map_or(x, |n| n.min(x)));
+    };
+    let mut has_upcoming_for = std::collections::HashSet::new();
+    for m in cache.matches.iter().filter(|m| is_followed(&store, m)) {
+        match m.status {
+            Status::Live => cand(t + 150),
+            Status::Upcoming if m.session > 0 => {
+                for p in [&m.p1, &m.p2] {
+                    has_upcoming_for.insert(crate::model::player_key(p));
+                }
+                let est = m.estimate();
+                let rem = est - store.lead as i64 * 60;
+                if rem > t && !store.reminded.contains(&m.key()) {
+                    cand(rem);
+                }
+                if m.session > t {
+                    cand(m.session);
+                } else if t < est + 6 * 3600 {
+                    cand(t + 300);
+                }
+            }
+            _ => {}
+        }
+    }
+    if store.notify_all_results {
+        if cache.matches.iter().any(|m| m.status == Status::Live) {
+            cand(t + 300);
+        } else if let Some(s) = schedule::sessions().iter().map(|s| s.start).find(|&s| s > t) {
+            cand(s);
+        }
+    }
+    // Gevolgde speler nog in toernooi maar volgende wedstrijd nog onbekend
+    let end = chrono::DateTime::parse_from_rfc3339("2027-01-04T00:00:00Z").unwrap().timestamp();
+    if t < end
+        && store.players.iter().any(|p| {
+            alive(&cache.matches, p) && !has_upcoming_for.contains(&crate::model::player_key(p))
+        })
+    {
+        cand(t + 3 * 3600);
+    }
+    save_store(dir, &store);
+    (next.map(|n| n - t).unwrap_or(0), notes)
+}
+
+pub fn toggle_match(store: &mut Store, p1: &str, p2: &str) {
+    let k = pair_key(p1, p2);
+    if let Some(i) = store.matches.iter().position(|x| *x == k) {
+        store.matches.remove(i);
+    } else {
+        store.matches.push(k);
+    }
+}
+
+pub fn toggle_player(store: &mut Store, name: &str) {
+    if let Some(i) = store.players.iter().position(|x| same_player(x, name)) {
+        store.players.remove(i);
+    } else {
+        store.players.push(name.to_string());
+    }
+}
+
+/// Pas gebruikersinstellingen aan zonder de meldingsstatus van de achtergrond te overschrijven.
+pub fn update_store(dir: &Path, f: impl FnOnce(&mut Store)) -> Store {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = load_store(dir);
+    f(&mut s);
+    save_store(dir, &s);
+    s
+}
