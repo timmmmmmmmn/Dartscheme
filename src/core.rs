@@ -1,7 +1,7 @@
 //! Opslag, verversen en meldingslogica (gedeeld door app en achtergrond-alarm).
 
 use crate::model::{pair_key, round_name, same_player, Match, NewsItem, Status};
-use crate::{schedule, sofa};
+use crate::schedule;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -100,40 +100,17 @@ pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-fn discover_dates() -> Vec<String> {
-    let today = chrono::Utc::now().date_naive();
-    let mut v = vec![today.format("%Y-%m-%d").to_string()];
-    for d in ["2026-12-11", "2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20"] {
-        if !v.iter().any(|x| x == d) {
-            v.push(d.into());
-        }
-    }
-    v
-}
-
-/// Haal live data op en verwerk in de cache. `full` = hele seizoen, anders alleen live.
-pub fn refresh(dir: &Path, store: &mut Store, cache: &mut Cache, full: bool) -> Result<(), String> {
-    let a = sofa::agent();
-    if store.ids.is_none() {
-        store.ids = sofa::discover(&a, &discover_dates())?;
-    }
-    let mut events = Vec::new();
-    if full {
-        if let Some((u, s)) = store.ids {
-            events = sofa::season_events(&a, u, s)?;
-        }
-    }
-    if let Ok(live) = sofa::live_events(&a) {
-        events.extend(live);
-    }
-    sofa::merge(&mut cache.matches, &events);
+/// Haal uitslagen/schema op (Wikipedia) en verwerk in de cache.
+pub fn refresh(dir: &Path, _store: &mut Store, cache: &mut Cache, _full: bool) -> Result<(), String> {
+    let rows = crate::wiki::fetch(&crate::http::agent())?;
+    crate::wiki::merge(&mut cache.matches, &rows);
     cache.updated = now();
     save_cache(dir, cache);
     Ok(())
 }
 
 pub fn refresh_news(cache: &mut Cache) -> Result<(), String> {
-    let a = sofa::agent();
+    let a = crate::http::agent();
     cache.news = crate::news::fetch(&a)?;
     cache.news_updated = now();
     Ok(())
@@ -305,6 +282,7 @@ pub fn check(dir: &Path) -> (i64, Vec<Note>) {
         cand(t + 3 * 3600);
     }
     save_store(dir, &store);
+    write_widget(dir, &cache, &store);
     (next.map(|n| n - t).unwrap_or(0), notes)
 }
 
@@ -332,4 +310,67 @@ pub fn update_store(dir: &Path, f: impl FnOnce(&mut Store)) -> Store {
     f(&mut s);
     save_store(dir, &s);
     s
+}
+
+/// Gegevens voor het startscherm-widget (gelezen door DartWidget.java).
+pub fn write_widget(dir: &Path, cache: &Cache, store: &Store) {
+    let t = now();
+    let mut pick: Vec<&Match> = cache.matches.iter().filter(|m| m.status == Status::Live).collect();
+    let mut fav: Vec<&Match> = cache
+        .matches
+        .iter()
+        .filter(|m| m.status == Status::Upcoming && is_followed(store, m) && m.estimate() > t - 3 * 3600)
+        .collect();
+    fav.sort_by_key(|m| m.estimate());
+    let mut next: Vec<&Match> = cache.matches.iter().filter(|m| m.status == Status::Upcoming && m.session > 0 && m.estimate() > t - 3 * 3600).collect();
+    next.sort_by_key(|m| (m.session, m.order));
+    for m in fav.into_iter().chain(next) {
+        if pick.len() >= 4 {
+            break;
+        }
+        if !pick.iter().any(|p| p.id == m.id) {
+            pick.push(m);
+        }
+    }
+    if pick.len() < 4 {
+        let mut done: Vec<&Match> = cache.matches.iter().filter(|m| m.status == Status::Finished).collect();
+        done.sort_by_key(|m| std::cmp::Reverse((m.session, m.order)));
+        for m in done.into_iter().take(4 - pick.len()) {
+            pick.push(m);
+        }
+    }
+    let rows: Vec<serde_json::Value> = pick
+        .iter()
+        .map(|m| {
+            let left = match m.status {
+                Status::Live => "LIVE".to_string(),
+                Status::Finished => "Eind".to_string(),
+                Status::Upcoming => crate::fmt_time(m.estimate()),
+            };
+            let score = match m.status {
+                Status::Upcoming => String::new(),
+                _ => format!("{}–{}", m.s1.unwrap_or(0), m.s2.unwrap_or(0)),
+            };
+            serde_json::json!({
+                "left": left,
+                "p1": m.p1,
+                "p2": m.p2,
+                "score": score,
+                "live": m.status == Status::Live,
+                "fav": is_followed(store, m),
+            })
+        })
+        .collect();
+    let title = if cache.matches.iter().any(|m| m.status == Status::Live) { "Nu live" } else { "WK Darts" };
+    let v = serde_json::json!({ "title": title, "rows": rows });
+    write(path(dir, "widget.json"), &v);
+}
+
+/// Voor het widget: gegevens verversen zonder de app te openen.
+pub fn refresh_for_widget(dir: &Path) {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut store = load_store(dir);
+    let mut cache = load_cache(dir);
+    let _ = refresh(dir, &mut store, &mut cache, true);
+    write_widget(dir, &cache, &store);
 }

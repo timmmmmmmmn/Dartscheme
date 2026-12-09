@@ -24,8 +24,15 @@ pub struct Match {
     pub l2: Option<u8>,
     pub status: Status,
     pub winner: u8,
+    #[serde(default)]
     pub sofa_id: Option<i64>,
     pub start: Option<i64>,
+    #[serde(default)]
+    pub avg1: Option<String>,
+    #[serde(default)]
+    pub avg2: Option<String>,
+    #[serde(default)]
+    pub sets: Vec<(u8, u8)>,
 }
 
 impl Match {

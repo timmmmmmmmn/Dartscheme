@@ -1,0 +1,49 @@
+#[test]
+fn parse_2027_format() {
+    let w = "{{hidden begin|expanded=no|title=Friday, 11 December 2026}}\n{| class=\"wikitable\"\n! scope=\"colgroup\" colspan=\"10\" style=\"x\" | Evening session (19:00 GMT)\n|-\n! scope=\"col\" | Match\n|-\n| '''01''' || rowspan=\"4\" | 1 || [[Joe Cullen (darts player)|Joe Cullen]] ||  || [[Tommy Morris]]  ||  ||  ||  ||  || \n|-\n| '''02''' || [[Max Hopp]] || 3–1 || Greg Ritchie || 3–2 || 1–3 ||  ||  || \n|}";
+    let rows = dartscheme::wiki::parse(w);
+    for r in &rows { eprintln!("{:?}", r); }
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].p1, "Joe Cullen");
+    assert_eq!(rows[0].round, 1);
+    assert_eq!(rows[1].s1, Some(3));
+    assert_eq!(rows[1].sets.len(), 2);
+    assert_eq!(rows[0].session, 1797015600);
+}
+
+#[test]
+fn parse_schedule() {
+    let w = r#"{{hidden begin|expanded=yes|titlestyle=text-align:center;|title=Saturday, 20 December}}
+{| class="wikitable" style="text-align: center;"
+|+ '''Afternoon session (12:30 [[Greenwich Mean Time|GMT]])'''
+! width="2%" | Match no.
+|-
+|- style=text-align:center;
+| 65 || rowspan=4| 2|| '''[[Ryan Searle (darts player)|Ryan Searle]]''' 98.67 || {{dart score|3|0}} || [[Brendan Dolan]] 88.45 || {{dart score|3|1}} || {{dart score|3|0}} || {{dart score|3|1}} || colspan=2{{n/a}}
+|- style=text-align:center;
+| 66 || '''[[Andreas Harrysson]]''' 88.06 || {{dart score|3|0}} || Motomu Sakai 88.29 || {{dart score|3|2}} || {{dart score|3|1}} || {{dart score|3|2}} || colspan=2{{n/a}} 
+|- style=text-align:center;
+| 67 || [[Dirk van Duijvenbode]] 92.67 || {{dart score|1|1}} || [[James Hurrell]] 92.83 || {{dart score|3|1}} || {{dart score|0|3}} || {{dart score|1|2}}
+|- style=text-align:center;
+| 68 || [[Dave Chisnall]] || v || [[Ricardo Pietreczko]] || ||
+|}
+{| class="wikitable"
+|+ '''Evening session (19:00 [[Greenwich Mean Time|GMT]])'''
+|- style=text-align:center;
+| 127 || F || [[Luke Littler]] 106.02 || {{dart score|7|1}} || [[Gian van Veen]] 99.94 ||
+|}"#;
+    let rows = dartscheme::wiki::parse(w);
+    for r in &rows { eprintln!("{:?}", r); }
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0].p1, "Ryan Searle");
+    assert_eq!(rows[0].avg1.as_deref(), Some("98.67"));
+    assert_eq!(rows[1].p2, "Motomu Sakai");
+    assert_eq!(rows[2].round, 2);
+    assert_eq!(rows[3].s1, None);
+    assert_eq!(rows[4].round, 7);
+    let mut ms = vec![];
+    dartscheme::wiki::merge(&mut ms, &rows);
+    assert_eq!(ms[2].status, dartscheme::model::Status::Live);
+    assert_eq!(ms[2].l1, Some(1));
+    assert_eq!(ms[0].status, dartscheme::model::Status::Finished);
+}

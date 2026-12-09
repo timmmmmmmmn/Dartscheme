@@ -5,7 +5,8 @@ pub mod model;
 pub mod news;
 pub mod platform;
 pub mod schedule;
-pub mod sofa;
+pub mod http;
+pub mod wiki;
 pub mod update;
 
 use crate::core::{now, Cache, Store};
@@ -433,6 +434,8 @@ fn refresh(weak: &slint::Weak<AppWindow>, ctx: &Shared, full: bool, news: bool, 
             if res.is_ok() || news_res.is_ok() {
                 c.cache = cache;
                 core::save_cache(&dir, &c.cache);
+                core::write_widget(&dir, &c.cache, &c.store);
+                platform::update_widget();
             }
             if full && res.is_ok() {
                 c.last_full = now();
@@ -445,10 +448,11 @@ fn refresh(weak: &slint::Weak<AppWindow>, ctx: &Shared, full: bool, news: bool, 
         set_loading(&weak, false);
         rerender(&weak, &ctx);
         match (res, manual) {
-            (Err(e), _) => {
+            (Err(e), true) => {
                 log::warn!("refresh: {e}");
-                toast(&weak, &ctx, "Geen verbinding · opgeslagen gegevens".into())
+                toast(&weak, &ctx, "Bijwerken lukt nu niet".into())
             }
+            (Err(e), false) => log::warn!("refresh: {e}"),
             (Ok(_), true) => toast(&weak, &ctx, "Bijgewerkt".into()),
             _ => {}
         }
@@ -457,49 +461,32 @@ fn refresh(weak: &slint::Weak<AppWindow>, ctx: &Shared, full: bool, news: bool, 
 }
 
 fn load_stats(weak: &slint::Weak<AppWindow>, ctx: &Shared) {
-    let (sid, status) = {
-        let c = lock(ctx);
+    {
+        let mut c = lock(ctx);
         let Some(id) = c.detail.clone() else { return };
-        match c.cache.matches.iter().find(|m| m.id == id) {
-            Some(m) => (m.sofa_id, m.status),
-            None => return,
+        let Some(m) = c.cache.matches.iter().find(|m| m.id == id).cloned() else { return };
+        let num = |s: &str| s.parse::<f32>().unwrap_or(0.0);
+        let mut rows = Vec::new();
+        if let (Some(a), Some(b)) = (&m.avg1, &m.avg2) {
+            let (x, y) = (num(a), num(b));
+            rows.push(StatRow { name: "Gemiddelde".into(), a: a.clone().into(), b: b.clone().into(), fa: if x + y > 0.0 { x / (x + y) } else { 0.5 } });
         }
-    };
-    if status == Status::Upcoming || sid.is_none() {
-        lock(ctx).stats_state = if status == Status::Upcoming {
+        for (i, (a, b)) in m.sets.iter().enumerate() {
+            rows.push(StatRow {
+                name: format!("Set {}", i + 1).into(),
+                a: a.to_string().into(),
+                b: b.to_string().into(),
+                fa: if a + b > 0 { *a as f32 / (*a + *b) as f32 } else { 0.5 },
+            });
+        }
+        c.stats_state = if rows.is_empty() && m.status == Status::Upcoming {
             "Statistieken volgen zodra de partij begint".into()
         } else {
-            "".into()
+            String::new()
         };
-        rerender(weak, ctx);
-        return;
+        c.stats = rows;
     }
-    let weak = weak.clone();
-    let ctx = ctx.clone();
-    std::thread::spawn(move || {
-        let a = sofa::agent();
-        let res = sofa::statistics(&a, sid.unwrap());
-        let mut c = lock(&ctx);
-        match res {
-            Ok(v) if !v.is_empty() => {
-                c.stats = v
-                    .into_iter()
-                    .map(|(name, a, b)| {
-                        let num = |s: &str| {
-                            s.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse::<f32>().unwrap_or(0.0)
-                        };
-                        let (x, y) = (num(&a), num(&b));
-                        let fa = if x + y > 0.0 { x / (x + y) } else { 0.5 };
-                        StatRow { name: name.into(), a: a.into(), b: b.into(), fa }
-                    })
-                    .collect();
-            }
-            Ok(_) => c.stats_state = "".into(),
-            Err(_) => c.stats_state = "".into(),
-        }
-        drop(c);
-        rerender(&weak, &ctx);
-    });
+    rerender(weak, ctx);
 }
 
 fn set_update_state(weak: &slint::Weak<AppWindow>, s: &str) {
@@ -524,7 +511,7 @@ fn check_update(weak: &slint::Weak<AppWindow>, ctx: &Shared, manual: bool) {
         let current = platform::version_code();
         let dir = lock(&ctx).dir.clone();
         set_update_state(&weak, "Controleren…");
-        let res = update::latest(&sofa::agent());
+        let res = update::latest(&http::agent());
         {
             let mut x = lock(&ctx);
             x.store = core::update_store(&dir, |s| s.update_checked = now());

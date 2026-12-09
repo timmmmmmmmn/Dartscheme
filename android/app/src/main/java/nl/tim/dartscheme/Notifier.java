@@ -104,6 +104,10 @@ public final class Notifier {
         app.getSystemService(AlarmManager.class).cancel(checkIntent(app));
     }
 
+    public static void updateWidget(Context c) {
+        try { DartWidget.render(c.getApplicationContext()); } catch (Throwable ignored) { }
+    }
+
     public static long versionCode(Context c) {
         try {
             return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();

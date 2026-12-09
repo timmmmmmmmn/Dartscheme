@@ -27,6 +27,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             } catch (Throwable t) {
                 android.util.Log.w("dartscheme", "check mislukt", t);
             } finally {
+                Notifier.updateWidget(c);
                 if (delay > 0) Notifier.scheduleCheck(c, delay * 1000L);
                 pr.finish();
             }

@@ -113,6 +113,23 @@ pub fn install_apk(path: &str) {
     });
 }
 
+pub fn update_widget() {
+    with_notifier(|env, act, cls| {
+        env.call_static_method(cls, "updateWidget", "(Landroid/content/Context;)V", &[JValue::Object(act)])?;
+        Ok(())
+    });
+}
+
+/// Aangeroepen door DartWidget (ook als de app dicht is).
+#[no_mangle]
+pub extern "system" fn Java_nl_tim_dartscheme_DartWidget_nativeRefresh<'l>(mut env: JNIEnv<'l>, _class: JClass<'l>, dir: JString<'l>) {
+    let dir: String = match env.get_string(&dir) {
+        Ok(s) => s.into(),
+        Err(_) => return,
+    };
+    let _ = std::panic::catch_unwind(|| crate::core::refresh_for_widget(std::path::Path::new(&dir)));
+}
+
 pub fn request_permission() {
     with_notifier(|env, act, cls| {
         env.call_static_method(cls, "requestPermission", "(Landroid/app/Activity;)V", &[JValue::Object(act)])?;

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Dartscheme</string>
+    <string name="widget_desc">Live standen en je volgende partijen</string>
 </resources>
