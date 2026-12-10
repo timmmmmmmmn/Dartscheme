@@ -127,6 +127,13 @@ fn hex(c: &str) -> slint::Color {
     slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+pub fn glow_of(name: &str) -> slint::Color {
+    match countries::code_of(name) {
+        Some(c) => hex(countries::glow(c)[0]),
+        None => slint::Color::from_argb_u8(0, 0, 0, 0),
+    }
+}
+
 pub fn flag_spec(name: &str) -> FlagSpec {
     let code = countries::code_of(name).unwrap_or("");
     let f = countries::flag(code);
@@ -175,6 +182,8 @@ fn row(store: &Store, m: &Match, with_day: bool) -> MatchRow {
         fm: store.matches.contains(&m.key()),
         fl1: flag_spec(&m.p1),
         fl2: flag_spec(&m.p2),
+        g1: glow_of(&m.p1),
+        g2: glow_of(&m.p2),
     }
 }
 
@@ -253,7 +262,8 @@ fn players(ctx: &Ctx, filter: i32, search: &str) -> Vec<PlayerRow> {
             };
             let sort = format!("{}{}", if fav { "0" } else { "1" }, model::player_key(&n).split('.').nth(1).unwrap_or(""));
             let flag = flag_spec(&n);
-            (sort, PlayerRow { name: n.into(), fav, sub: sub.into(), out: !alive, flag })
+            let g = glow_of(&n);
+            (sort, PlayerRow { name: n.into(), fav, sub: sub.into(), out: !alive, flag, g })
         })
         .filter(|(_, r)| match filter {
             1 => r.fav,
@@ -324,6 +334,15 @@ fn render(ui: &AppWindow, ctx: &mut Ctx) {
 
     let on_air = live_n > 0 || sessions.iter().any(|s| t >= s.start - 1800 && t < s.start + 5 * 3600);
     app.set_on_air(on_air);
+    {
+        let mut up: Vec<&Match> = ms.iter().filter(|m| m.status == Status::Upcoming && m.session > 0).collect();
+        up.sort_by_key(|m| (m.session, m.order));
+        let feat = ms.iter().find(|m| m.status == Status::Live).or_else(|| up.first().copied());
+        if let Some(m) = feat {
+            app.set_hero_g1(glow_of(&m.p1));
+            app.set_hero_g2(glow_of(&m.p2));
+        }
+    }
     let mk = |v: Vec<MatchRow>| ModelRc::new(VecModel::from(v));
     let live: Vec<MatchRow> = ms.iter().filter(|m| m.status == Status::Live).map(|m| row(&ctx.store, m, false)).collect();
     app.set_live(mk(live));
@@ -967,6 +986,8 @@ fn bracket_cols(ctx: &Ctx, section: i32) -> Vec<BCol> {
                         p2: b.clone().unwrap_or("Nog onbekend".into()).into(),
                         fl1: flag_spec(a.as_deref().unwrap_or("")),
                         fl2: flag_spec(b.as_deref().unwrap_or("")),
+                        g1: glow_of(a.as_deref().unwrap_or("")),
+                        g2: glow_of(b.as_deref().unwrap_or("")),
                         k1: a.is_some(),
                         k2: b.is_some(),
                         s1: s1.into(),
