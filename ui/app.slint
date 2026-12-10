@@ -21,7 +21,9 @@ export struct MatchRow {
     fl1: FlagSpec,
     fl2: FlagSpec,
     g1: color,
+    g1b: color,
     g2: color,
+    g2b: color,
 }
 
 export struct SessionRow {
@@ -35,14 +37,14 @@ export struct SessionRow {
 
 export struct DayRow { wd: string, d: string, m: string, live: bool, past: bool }
 export struct NewsRow { title: string, source: string, ago: string, url: string }
-export struct PlayerRow { name: string, fav: bool, sub: string, out: bool, flag: FlagSpec, g: color }
+export struct PlayerRow { name: string, fav: bool, sub: string, out: bool, flag: FlagSpec, g: color, gb: color }
 export struct PlayerInfo {
     name: string, country: string, flag: FlagSpec, seed: string, fav: bool,
     played: string, won: string, avg: string, best: string, status: string,
     g1: color, g2: color, g3: color,
 }
 export struct PathRow { round: string, opp: string, flag: FlagSpec, known: bool, score: string, when: string, state: int, id: string }
-export struct BMatch { id: string, p1: string, p2: string, fl1: FlagSpec, fl2: FlagSpec, k1: bool, k2: bool, s1: string, s2: string, w: int, status: int, g1: color, g2: color }
+export struct BMatch { id: string, p1: string, p2: string, fl1: FlagSpec, fl2: FlagSpec, k1: bool, k2: bool, s1: string, s2: string, w: int, status: int, g1: color, g1b: color, g2: color, g2b: color }
 export struct BCol { title: string, items: [BMatch] }
 export struct StatRow { name: string, a: string, b: string, fa: float }
 
@@ -108,6 +110,8 @@ export global App {
     in property <bool> on-air;
     in property <color> hero-g1: #0F8A57;
     in property <color> hero-g2: #B3122E;
+    in property <color> hero-g1b: #FFFFFF;
+    in property <color> hero-g2b: #FFFFFF;
 }
 
 // ───────────── bouwstenen ─────────────
@@ -195,7 +199,7 @@ component MatchCell inherits Rectangle {
     background: ta.pressed ? T.cell-pressed : transparent;
     animate background { duration: 90ms; }
     Rectangle {
-        background: @linear-gradient(90deg, root.m.g1.with-alpha(T.dark ? 0.26 : 0.16) 0%, root.m.g1.with-alpha(0) 38%, root.m.g2.with-alpha(0) 62%, root.m.g2.with-alpha(T.dark ? 0.26 : 0.16) 100%);
+        background: @linear-gradient(90deg, root.m.g1.with-alpha(T.dark ? 0.30 : 0.18) 0%, root.m.g1b.with-alpha(T.dark ? 0.16 : 0.10) 18%, root.m.g1b.with-alpha(0) 40%, root.m.g2b.with-alpha(0) 60%, root.m.g2b.with-alpha(T.dark ? 0.16 : 0.10) 82%, root.m.g2.with-alpha(T.dark ? 0.30 : 0.18) 100%);
     }
     HorizontalLayout {
         padding-left: 18px;
@@ -356,6 +360,20 @@ component Hero inherits Rectangle {
         width: parent.width * 1.2;
         height: self.width;
         background: @radial-gradient(circle, App.hero-g2.with-alpha(0.5) 0%, App.hero-g2.with-alpha(0.12) 40%, transparent 70%);
+    }
+    Rectangle {
+        x: -parent.width * 0.4;
+        y: parent.height * 0.2;
+        width: parent.width * 0.9;
+        height: self.width;
+        background: @radial-gradient(circle, App.hero-g1b.with-alpha(0.22) 0%, transparent 65%);
+    }
+    Rectangle {
+        x: parent.width * 0.5;
+        y: parent.height * 0.25;
+        width: parent.width * 0.9;
+        height: self.width;
+        background: @radial-gradient(circle, App.hero-g2b.with-alpha(0.22) 0%, transparent 65%);
     }
     Dartboard {
         x: parent.width - 130px;
@@ -767,7 +785,7 @@ component BracketView inherits Flickable {
                 border-color: T.red;
                 clip: true;
                 Rectangle {
-                    background: @linear-gradient(90deg, m.g1.with-alpha(T.dark ? 0.24 : 0.14) 0%, m.g1.with-alpha(0) 45%, m.g2.with-alpha(0) 55%, m.g2.with-alpha(T.dark ? 0.24 : 0.14) 100%);
+                    background: @linear-gradient(90deg, m.g1.with-alpha(T.dark ? 0.28 : 0.16) 0%, m.g1b.with-alpha(T.dark ? 0.14 : 0.08) 20%, m.g1b.with-alpha(0) 45%, m.g2b.with-alpha(0) 55%, m.g2b.with-alpha(T.dark ? 0.14 : 0.08) 80%, m.g2.with-alpha(T.dark ? 0.28 : 0.16) 100%);
                 }
                 VerticalLayout {
                     padding-left: 12px;
@@ -932,7 +950,7 @@ component PlayerCell inherits Rectangle {
     height: 76px;
     background: pa.pressed ? T.cell-pressed : transparent;
     Rectangle {
-        background: @linear-gradient(90deg, root.p.g.with-alpha(root.p.out ? 0.08 : (T.dark ? 0.24 : 0.14)) 0%, root.p.g.with-alpha(0) 55%);
+        background: @linear-gradient(90deg, root.p.g.with-alpha(root.p.out ? 0.08 : (T.dark ? 0.28 : 0.16)) 0%, root.p.gb.with-alpha(root.p.out ? 0.04 : (T.dark ? 0.14 : 0.08)) 22%, root.p.gb.with-alpha(0) 55%);
     }
     pa := TouchArea { clicked => { App.open-player(root.p.name); } }
     HorizontalLayout {
@@ -1391,6 +1409,20 @@ component Sheet inherits Rectangle {
             width: parent.width * 0.95;
             height: self.width;
             background: @radial-gradient(circle, App.detail.g2.with-alpha(0.5) 0%, App.detail.g2.with-alpha(0.12) 42%, transparent 70%);
+        }
+        Rectangle {
+            x: -parent.width * 0.3;
+            y: parent.width * 0.05;
+            width: parent.width * 0.7;
+            height: self.width;
+            background: @radial-gradient(circle, App.detail.g1b.with-alpha(0.22) 0%, transparent 65%);
+        }
+        Rectangle {
+            x: parent.width * 0.6;
+            y: parent.width * 0.05;
+            width: parent.width * 0.7;
+            height: self.width;
+            background: @radial-gradient(circle, App.detail.g2b.with-alpha(0.22) 0%, transparent 65%);
         }
         Rectangle {
             y: 8px;

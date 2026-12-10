@@ -103,6 +103,7 @@ public class DartWidget extends AppWidgetProvider {
             Bundle o = mgr.getAppWidgetOptions(id);
             int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250);
             int h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110);
+            if (kind == NEXT) h = Math.max(20, h - 14);
             RemoteViews v = new RemoteViews(c.getPackageName(), layout);
             v.setOnClickPendingIntent(kind == NEXT ? R.id.widget_root : android.R.id.background, pi);
             JSONArray g1 = hero != null ? hero.optJSONArray("g1") : null;
@@ -122,9 +123,8 @@ public class DartWidget extends AppWidgetProvider {
                     String s = hero.optString("score");
                     v.setTextViewText(R.id.when, hero.optString("when"));
                     v.setTextColor(R.id.when, live ? 0xFFFF6B61 : 0xCCFFFFFF);
-                    String e1 = hero.optString("e1"), e2 = hero.optString("e2");
-                    String mid = s.isEmpty() ? "  –  " : "  " + s + "  ";
-                    v.setTextViewText(R.id.match, (e1.isEmpty() ? "" : e1 + " ") + hero.optString("l1") + mid + hero.optString("l2") + (e2.isEmpty() ? "" : " " + e2));
+                    String mid = s.isEmpty() ? " – " : "  " + s + "  ";
+                    v.setTextViewText(R.id.match, hero.optString("l1") + mid + hero.optString("l2"));
                     break;
                 }
                 case SQUARE: {
@@ -187,8 +187,10 @@ public class DartWidget extends AppWidgetProvider {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(new LinearGradient(0, 0, 0, h, 0xFF141A24, 0xFF0B0C0E, Shader.TileMode.CLAMP));
         cv.drawRect(0, 0, w, h, p);
-        blob(cv, p, 0f, h * 0.5f, h * 1.6f, col(g1, 0, 0xFF3A3A3C), 0.85f);
-        blob(cv, p, w, h * 0.5f, h * 1.6f, col(g2, 0, 0xFF3A3A3C), 0.85f);
+        blob(cv, p, w * 0.02f, h * 0.15f, h * 1.5f, col(g1, 0, 0xFF3A3A3C), 0.85f);
+        blob(cv, p, w * 0.18f, h * 1.05f, h * 1.2f, col(g1, 1, 0xFF3A3A3C), 0.55f);
+        blob(cv, p, w * 0.98f, h * 0.15f, h * 1.5f, col(g2, 0, 0xFF3A3A3C), 0.85f);
+        blob(cv, p, w * 0.82f, h * 1.05f, h * 1.2f, col(g2, 1, 0xFF3A3A3C), 0.55f);
         p.setShader(new LinearGradient(0, 0, 0, h, 0x00000000, 0x66000000, Shader.TileMode.CLAMP));
         cv.drawRect(0, 0, w, h, p);
         return b;

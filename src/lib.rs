@@ -128,9 +128,16 @@ fn hex(c: &str) -> slint::Color {
 }
 
 pub fn glow_of(name: &str) -> slint::Color {
+    glow2(name).0
+}
+
+pub fn glow2(name: &str) -> (slint::Color, slint::Color) {
     match countries::code_of(name) {
-        Some(c) => hex(countries::glow(c)[0]),
-        None => slint::Color::from_argb_u8(0, 0, 0, 0),
+        Some(c) => {
+            let [a, b] = countries::main2(c);
+            (hex(a), hex(b))
+        }
+        None => (slint::Color::from_argb_u8(0, 0, 0, 0), slint::Color::from_argb_u8(0, 0, 0, 0)),
     }
 }
 
@@ -182,8 +189,10 @@ fn row(store: &Store, m: &Match, with_day: bool) -> MatchRow {
         fm: store.matches.contains(&m.key()),
         fl1: flag_spec(&m.p1),
         fl2: flag_spec(&m.p2),
-        g1: glow_of(&m.p1),
-        g2: glow_of(&m.p2),
+        g1: glow2(&m.p1).0,
+        g1b: glow2(&m.p1).1,
+        g2: glow2(&m.p2).0,
+        g2b: glow2(&m.p2).1,
     }
 }
 
@@ -262,8 +271,8 @@ fn players(ctx: &Ctx, filter: i32, search: &str) -> Vec<PlayerRow> {
             };
             let sort = format!("{}{}", if fav { "0" } else { "1" }, model::player_key(&n).split('.').nth(1).unwrap_or(""));
             let flag = flag_spec(&n);
-            let g = glow_of(&n);
-            (sort, PlayerRow { name: n.into(), fav, sub: sub.into(), out: !alive, flag, g })
+            let (g, gb) = glow2(&n);
+            (sort, PlayerRow { name: n.into(), fav, sub: sub.into(), out: !alive, flag, g, gb })
         })
         .filter(|(_, r)| match filter {
             1 => r.fav,
@@ -339,8 +348,10 @@ fn render(ui: &AppWindow, ctx: &mut Ctx) {
         up.sort_by_key(|m| (m.session, m.order));
         let feat = ms.iter().find(|m| m.status == Status::Live).or_else(|| up.first().copied());
         if let Some(m) = feat {
-            app.set_hero_g1(glow_of(&m.p1));
-            app.set_hero_g2(glow_of(&m.p2));
+            app.set_hero_g1(glow2(&m.p1).0);
+            app.set_hero_g1b(glow2(&m.p1).1);
+            app.set_hero_g2(glow2(&m.p2).0);
+            app.set_hero_g2b(glow2(&m.p2).1);
         }
     }
     let mk = |v: Vec<MatchRow>| ModelRc::new(VecModel::from(v));
@@ -873,8 +884,8 @@ fn player_info(ctx: &Ctx, name: &str) -> (PlayerInfo, Vec<PathRow>) {
     let ms = &ctx.cache.matches;
     let code = countries::code_of(name).unwrap_or("");
     let fl = countries::flag(code);
-    let glow = countries::glow(code);
-    let g = |i: usize| hex(glow[i % glow.len()]);
+    let m2 = countries::main2(code);
+    let g = |i: usize| hex(m2[i % 2]);
     let mine: Vec<&Match> = ms.iter().filter(|m| m.has(name)).collect();
     let played: Vec<&&Match> = mine.iter().filter(|m| m.status == Status::Finished).collect();
     let won = played
@@ -986,8 +997,10 @@ fn bracket_cols(ctx: &Ctx, section: i32) -> Vec<BCol> {
                         p2: b.clone().unwrap_or("Nog onbekend".into()).into(),
                         fl1: flag_spec(a.as_deref().unwrap_or("")),
                         fl2: flag_spec(b.as_deref().unwrap_or("")),
-                        g1: glow_of(a.as_deref().unwrap_or("")),
-                        g2: glow_of(b.as_deref().unwrap_or("")),
+                        g1: glow2(a.as_deref().unwrap_or("")).0,
+                        g1b: glow2(a.as_deref().unwrap_or("")).1,
+                        g2: glow2(b.as_deref().unwrap_or("")).0,
+                        g2b: glow2(b.as_deref().unwrap_or("")).1,
                         k1: a.is_some(),
                         k2: b.is_some(),
                         s1: s1.into(),

@@ -60,6 +60,18 @@ pub fn flag(code: &str) -> Flag {
     }
 }
 
+/// De twee hoofdkleuren van een vlag (wit telt mee als er maar één kleur is).
+pub fn main2(code: &str) -> [&'static str; 2] {
+    let g = glow(code);
+    if g.len() >= 2 {
+        return [g[0], g[1]];
+    }
+    let fl = flag(code);
+    let has_white = fl.stripes.contains(&"#FFFFFF") || fl.a == "#FFFFFF";
+    let has_black = fl.stripes.contains(&"#1A1A1A");
+    [g[0], if has_white { "#FFFFFF" } else if has_black { "#1A1A1A" } else { g[0] }]
+}
+
 /// Opvallende kleuren voor gradiënten (geen wit/zwart tenzij niets anders).
 pub fn glow(code: &str) -> Vec<&'static str> {
     let fl = flag(code);
