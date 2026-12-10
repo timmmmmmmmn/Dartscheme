@@ -374,9 +374,19 @@ pub fn write_widget(dir: &Path, cache: &Cache, store: &Store) {
         })
     };
     let rows: Vec<serde_json::Value> = pick.iter().map(|m| item(m)).collect();
+    // Eerstvolgende partij van het hele WK (live gaat voor)
+    let mut upcoming: Vec<&Match> = cache.matches.iter().filter(|m| m.status == Status::Upcoming && m.session > 0).collect();
+    upcoming.sort_by_key(|m| (m.session, m.order));
+    let next = cache
+        .matches
+        .iter()
+        .find(|m| m.status == Status::Live)
+        .or_else(|| upcoming.first().copied())
+        .map(|m| item(m))
+        .unwrap_or(serde_json::Value::Null);
     let hero = pick.first().map(|m| item(m)).unwrap_or(serde_json::Value::Null);
     let title = if cache.matches.iter().any(|m| m.status == Status::Live) { "Nu live" } else { "WK Darts" };
-    let v = serde_json::json!({ "title": title, "hero": hero, "rows": rows });
+    let v = serde_json::json!({ "title": title, "hero": hero, "next": next, "rows": rows });
     write(path(dir, "widget.json"), &v);
 }
 

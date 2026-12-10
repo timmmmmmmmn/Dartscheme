@@ -94,7 +94,7 @@ public class DartWidget extends AppWidgetProvider {
         AppWidgetManager mgr = AppWidgetManager.getInstance(c);
         int[] ids = mgr.getAppWidgetIds(new ComponentName(c, cls));
         if (ids.length == 0) return;
-        JSONObject hero = data.optJSONObject("hero");
+        JSONObject hero = data.optJSONObject(kind == NEXT ? "next" : "hero");
         JSONArray rows = data.optJSONArray("rows");
         if (rows == null) rows = new JSONArray();
         Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
@@ -104,10 +104,10 @@ public class DartWidget extends AppWidgetProvider {
             int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250);
             int h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110);
             RemoteViews v = new RemoteViews(c.getPackageName(), layout);
-            v.setOnClickPendingIntent(android.R.id.background, pi);
+            v.setOnClickPendingIntent(kind == NEXT ? R.id.widget_root : android.R.id.background, pi);
             JSONArray g1 = hero != null ? hero.optJSONArray("g1") : null;
             JSONArray g2 = hero != null ? hero.optJSONArray("g2") : null;
-            v.setImageViewBitmap(R.id.bg, glow(w, h, g1, g2, kind == BIG || kind == LIST ? 0.75f : 1f));
+            v.setImageViewBitmap(R.id.bg, kind == NEXT ? pill(w, h, g1, g2) : glow(w, h, g1, g2, kind == BIG || kind == LIST ? 0.75f : 1f));
             if (hero == null) {
                 v.setViewVisibility(R.id.empty, View.VISIBLE);
                 v.setViewVisibility(R.id.content, View.GONE);
@@ -122,7 +122,9 @@ public class DartWidget extends AppWidgetProvider {
                     String s = hero.optString("score");
                     v.setTextViewText(R.id.when, hero.optString("when"));
                     v.setTextColor(R.id.when, live ? 0xFFFF6B61 : 0xCCFFFFFF);
-                    v.setTextViewText(R.id.match, names(hero, false) + (s.isEmpty() ? "" : "   " + s));
+                    String e1 = hero.optString("e1"), e2 = hero.optString("e2");
+                    String mid = s.isEmpty() ? "  –  " : "  " + s + "  ";
+                    v.setTextViewText(R.id.match, (e1.isEmpty() ? "" : e1 + " ") + hero.optString("l1") + mid + hero.optString("l2") + (e2.isEmpty() ? "" : " " + e2));
                     break;
                 }
                 case SQUARE: {
@@ -174,6 +176,22 @@ public class DartWidget extends AppWidgetProvider {
             v.setTextViewText(NAMES[i], (m.optBoolean("fav") ? "★ " : "") + names(m, false));
             v.setTextViewText(SCORE[i], m.optString("score"));
         }
+    }
+
+    /** Pil: donkere basis met zachte gloed van beide landen links en rechts. */
+    static Bitmap pill(int wdp, int hdp, JSONArray g1, JSONArray g2) {
+        float scale = 300f / Math.max(1, Math.max(wdp, hdp));
+        int w = Math.max(8, (int) (wdp * scale)), h = Math.max(8, (int) (hdp * scale));
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new LinearGradient(0, 0, 0, h, 0xFF141A24, 0xFF0B0C0E, Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, w, h, p);
+        blob(cv, p, 0f, h * 0.5f, h * 1.6f, col(g1, 0, 0xFF3A3A3C), 0.85f);
+        blob(cv, p, w, h * 0.5f, h * 1.6f, col(g2, 0, 0xFF3A3A3C), 0.85f);
+        p.setShader(new LinearGradient(0, 0, 0, h, 0x00000000, 0x66000000, Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, w, h, p);
+        return b;
     }
 
     static int col(JSONArray a, int i, int fallback) {
