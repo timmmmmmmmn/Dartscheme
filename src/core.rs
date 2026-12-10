@@ -325,44 +325,58 @@ pub fn write_widget(dir: &Path, cache: &Cache, store: &Store) {
     let mut next: Vec<&Match> = cache.matches.iter().filter(|m| m.status == Status::Upcoming && m.session > 0 && m.estimate() > t - 3 * 3600).collect();
     next.sort_by_key(|m| (m.session, m.order));
     for m in fav.into_iter().chain(next) {
-        if pick.len() >= 4 {
+        if pick.len() >= 7 {
             break;
         }
         if !pick.iter().any(|p| p.id == m.id) {
             pick.push(m);
         }
     }
-    if pick.len() < 4 {
+    if pick.len() < 7 {
         let mut done: Vec<&Match> = cache.matches.iter().filter(|m| m.status == Status::Finished).collect();
         done.sort_by_key(|m| std::cmp::Reverse((m.session, m.order)));
-        for m in done.into_iter().take(4 - pick.len()) {
+        for m in done.into_iter().take(7 - pick.len()) {
             pick.push(m);
         }
     }
-    let rows: Vec<serde_json::Value> = pick
-        .iter()
-        .map(|m| {
-            let left = match m.status {
-                Status::Live => "LIVE".to_string(),
-                Status::Finished => "Eind".to_string(),
-                Status::Upcoming => crate::fmt_time(m.estimate()),
-            };
-            let score = match m.status {
-                Status::Upcoming => String::new(),
-                _ => format!("{}–{}", m.s1.unwrap_or(0), m.s2.unwrap_or(0)),
-            };
-            serde_json::json!({
-                "left": left,
-                "p1": m.p1,
-                "p2": m.p2,
-                "score": score,
-                "live": m.status == Status::Live,
-                "fav": is_followed(store, m),
-            })
+    let item = |m: &Match| {
+        let left = match m.status {
+            Status::Live => "LIVE".to_string(),
+            Status::Finished => "Eind".to_string(),
+            Status::Upcoming => crate::fmt_time(m.estimate()),
+        };
+        let score = match m.status {
+            Status::Upcoming => String::new(),
+            _ => format!("{}–{}", m.s1.unwrap_or(0), m.s2.unwrap_or(0)),
+        };
+        let c1 = crate::countries::code_of(&m.p1).unwrap_or("");
+        let c2 = crate::countries::code_of(&m.p2).unwrap_or("");
+        let when = match m.status {
+            Status::Live => format!("Live · {}", round_name(m.round)),
+            Status::Finished => format!("Uitslag · {}", round_name(m.round)),
+            Status::Upcoming => format!("{} {}", crate::cap_day(m.estimate()), crate::fmt_time(m.estimate())),
+        };
+        serde_json::json!({
+            "left": left,
+            "p1": m.p1,
+            "p2": m.p2,
+            "l1": crate::bracket::last(&m.p1),
+            "l2": crate::bracket::last(&m.p2),
+            "e1": crate::countries::emoji(c1),
+            "e2": crate::countries::emoji(c2),
+            "g1": crate::countries::glow(c1),
+            "g2": crate::countries::glow(c2),
+            "score": score,
+            "when": when,
+            "round": round_name(m.round),
+            "live": m.status == Status::Live,
+            "fav": is_followed(store, m),
         })
-        .collect();
+    };
+    let rows: Vec<serde_json::Value> = pick.iter().map(|m| item(m)).collect();
+    let hero = pick.first().map(|m| item(m)).unwrap_or(serde_json::Value::Null);
     let title = if cache.matches.iter().any(|m| m.status == Status::Live) { "Nu live" } else { "WK Darts" };
-    let v = serde_json::json!({ "title": title, "rows": rows });
+    let v = serde_json::json!({ "title": title, "hero": hero, "rows": rows });
     write(path(dir, "widget.json"), &v);
 }
 

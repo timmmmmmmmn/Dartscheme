@@ -145,3 +145,105 @@ export component LiquidGlass inherits Rectangle {
     }
     @children
 }
+
+export struct FlagSpec {
+    kind: int,
+    vertical: bool,
+    stripes: [color],
+    a: color,
+    b: color,
+}
+
+// Vlag getekend uit banen en accenten (geen afbeeldingen nodig).
+export component Flag inherits Rectangle {
+    in property <FlagSpec> f;
+    width: 20px;
+    height: 14px;
+    border-radius: self.height * 0.18;
+    clip: true;
+    background: root.f.stripes.length > 0 ? root.f.stripes[0] : T.fill;
+    for c[i] in root.f.stripes: Rectangle {
+        x: root.f.vertical ? root.width * i / root.f.stripes.length : 0;
+        y: root.f.vertical ? 0 : root.height * i / root.f.stripes.length;
+        width: root.f.vertical ? root.width / root.f.stripes.length + 0.6px : root.width;
+        height: root.f.vertical ? root.height : root.height / root.f.stripes.length + 0.6px;
+        background: c;
+    }
+    // kruis (Engeland)
+    if root.f.kind == 2: Rectangle {
+        width: root.height * 0.2;
+        height: root.height;
+        background: root.f.a;
+    }
+    if root.f.kind == 2: Rectangle {
+        width: root.width;
+        height: root.height * 0.2;
+        background: root.f.a;
+    }
+    // Scandinavisch kruis
+    if root.f.kind == 3: Rectangle {
+        x: root.width * 0.3;
+        width: root.height * 0.26;
+        height: root.height;
+        background: root.f.a;
+        Rectangle {
+            width: parent.width * 0.5;
+            background: root.f.b;
+            visible: root.f.b.alpha > 0;
+        }
+    }
+    if root.f.kind == 3: Rectangle {
+        width: root.width;
+        height: root.height * 0.26;
+        background: root.f.a;
+        Rectangle {
+            height: parent.height * 0.5;
+            background: root.f.b;
+            visible: root.f.b.alpha > 0;
+        }
+    }
+    // Andreaskruis
+    if root.f.kind == 4: Rectangle {
+        width: root.width * 1.3;
+        height: root.height * 0.18;
+        background: root.f.a;
+        transform-rotation: 35deg;
+    }
+    if root.f.kind == 4: Rectangle {
+        width: root.width * 1.3;
+        height: root.height * 0.18;
+        background: root.f.a;
+        transform-rotation: -35deg;
+    }
+    // stip
+    if root.f.kind == 5: Rectangle {
+        width: root.height * 0.5;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.f.a;
+    }
+    // driehoek links
+    if root.f.kind == 6: Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: 20;
+        viewbox-height: 14;
+        commands: "M0 0 L9 7 L0 14 Z";
+        fill: root.f.a;
+    }
+    // kanton linksboven
+    if root.f.kind == 7: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width * 0.45;
+        height: root.height * 0.55;
+        background: root.f.a;
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 0.5px;
+        border-color: T.dark ? rgba(255, 255, 255, 0.18) : rgba(0, 0, 0, 0.12);
+    }
+}

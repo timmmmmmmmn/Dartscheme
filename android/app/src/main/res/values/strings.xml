@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">Dartscheme</string>
-    <string name="widget_desc">Live standen en je volgende partijen</string>
+    <string name="widget_desc">Lijst · live en volgende partijen</string>
+    <string name="widget_next_desc">Klein · eerstvolgende partij</string>
+    <string name="widget_square_desc">Vierkant · eerstvolgende partij met stand</string>
+    <string name="widget_big_desc">Groot · uitgelicht duel en programma</string>
 </resources>

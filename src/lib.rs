@@ -1,6 +1,9 @@
 slint::include_modules!();
 
+pub mod bracket;
 pub mod core;
+pub mod countries;
+pub mod draw;
 pub mod model;
 pub mod news;
 pub mod platform;
@@ -53,6 +56,10 @@ fn fmt_day(t: i64) -> String {
     format!("{} {} {}", WD[l.weekday().num_days_from_monday() as usize], l.day(), MON[l.month0() as usize])
 }
 
+pub fn cap_day(t: i64) -> String {
+    cap(&fmt_day(t))
+}
+
 fn cap(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
@@ -92,6 +99,7 @@ struct Ctx {
     cache: Cache,
     day: usize,
     detail: Option<String>,
+    player: Option<String>,
     stats: Vec<StatRow>,
     stats_state: String,
     toast_seq: i32,
@@ -108,6 +116,28 @@ fn session_days() -> Vec<NaiveDate> {
     let mut v: Vec<NaiveDate> = schedule::sessions().iter().map(|s| day_of(s.start)).collect();
     v.dedup();
     v
+}
+
+fn hex(c: &str) -> slint::Color {
+    let c = c.trim_start_matches('#');
+    if c.len() != 6 {
+        return slint::Color::from_argb_u8(0, 0, 0, 0);
+    }
+    let v = u32::from_str_radix(c, 16).unwrap_or(0);
+    slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+pub fn flag_spec(name: &str) -> FlagSpec {
+    let code = countries::code_of(name).unwrap_or("");
+    let f = countries::flag(code);
+    let stripes: Vec<slint::Color> = f.stripes.iter().map(|c| hex(c)).collect();
+    FlagSpec {
+        kind: if f.kind == 1 { 0 } else { f.kind },
+        vertical: f.kind == 1 || f.b == "v",
+        stripes: ModelRc::new(VecModel::from(stripes)),
+        a: hex(f.a),
+        b: if f.b == "v" { hex("") } else { hex(f.b) },
+    }
 }
 
 fn row(store: &Store, m: &Match, with_day: bool) -> MatchRow {
@@ -143,6 +173,8 @@ fn row(store: &Store, m: &Match, with_day: bool) -> MatchRow {
         f1: core::player_followed(store, &m.p1),
         f2: core::player_followed(store, &m.p2),
         fm: store.matches.contains(&m.key()),
+        fl1: flag_spec(&m.p1),
+        fl2: flag_spec(&m.p2),
     }
 }
 
@@ -220,7 +252,8 @@ fn players(ctx: &Ctx, filter: i32, search: &str) -> Vec<PlayerRow> {
                 "Wacht op volgende ronde".into()
             };
             let sort = format!("{}{}", if fav { "0" } else { "1" }, model::player_key(&n).split('.').nth(1).unwrap_or(""));
-            (sort, PlayerRow { name: n.into(), fav, sub: sub.into(), out: !alive })
+            let flag = flag_spec(&n);
+            (sort, PlayerRow { name: n.into(), fav, sub: sub.into(), out: !alive, flag })
         })
         .filter(|(_, r)| match filter {
             1 => r.fav,
@@ -372,6 +405,12 @@ fn render(ui: &AppWindow, ctx: &mut Ctx) {
             );
         }
     }
+    if let Some(p) = &ctx.player {
+        let (info, path) = player_info(ctx, p);
+        app.set_player(info);
+        app.set_player_path(ModelRc::new(VecModel::from(path)));
+    }
+    app.set_bracket(ModelRc::new(VecModel::from(bracket_cols(ctx, app.get_section()))));
     app.set_stats(ModelRc::new(VecModel::from(ctx.stats.clone())));
     app.set_stats_state(ctx.stats_state.clone().into());
 }
@@ -594,6 +633,7 @@ pub fn run(dir: PathBuf) {
         cache,
         day,
         detail: None,
+        player: None,
         stats: vec![],
         stats_state: String::new(),
         toast_seq: 0,
@@ -671,6 +711,26 @@ pub fn run(dir: PathBuf) {
         });
     }
     app.on_open_url(|u| platform::open_url(&u));
+    {
+        let (w, c) = (weak.clone(), ctx.clone());
+        app.on_open_player(move |name| {
+            lock(&c).player = Some(name.to_string());
+            if let Some(ui) = w.upgrade() {
+                render(&ui, &mut lock(&c));
+                ui.global::<App>().set_player_open(true);
+            }
+        });
+    }
+    {
+        let (w, c) = (weak.clone(), ctx.clone());
+        app.on_section_changed(move || {
+            if let Some(ui) = w.upgrade() {
+                let x = lock(&c);
+                let a = ui.global::<App>();
+                a.set_bracket(ModelRc::new(VecModel::from(bracket_cols(&x, a.get_section()))));
+            }
+        });
+    }
     app.on_watch(|| platform::open_viaplay());
     {
         let (w, c) = (weak.clone(), ctx.clone());
@@ -725,6 +785,14 @@ pub fn run(dir: PathBuf) {
         app.set_tab(t.parse().unwrap_or(0));
     }
     #[cfg(not(target_os = "android"))]
+    if let Ok(p) = std::env::var("WKDARTS_PLAYER") {
+        app.invoke_open_player(p.into());
+    }
+    #[cfg(not(target_os = "android"))]
+    if let Ok(m) = std::env::var("WKDARTS_MODE") {
+        app.set_schedule_mode(m.parse().unwrap_or(0));
+    }
+    #[cfg(not(target_os = "android"))]
     if let Ok(id) = std::env::var("WKDARTS_OPEN") {
         app.invoke_open_match(id.into());
     }
@@ -776,4 +844,139 @@ fn android_main(app: slint::android::AndroidApp) {
     platform::set_android(app.vm_as_ptr() as usize, app.activity_as_ptr() as usize);
     slint::android::init(app).expect("slint android");
     run(dir);
+}
+
+// ───────────── speler & bracket ─────────────
+
+const ROUND_DATES: [&str; 8] = ["", "11–19 dec", "20–23 dec", "27–29 dec", "29–30 dec", "1 jan", "2 jan", "3 jan"];
+
+fn player_info(ctx: &Ctx, name: &str) -> (PlayerInfo, Vec<PathRow>) {
+    let ms = &ctx.cache.matches;
+    let code = countries::code_of(name).unwrap_or("");
+    let fl = countries::flag(code);
+    let glow = countries::glow(code);
+    let g = |i: usize| hex(glow[i % glow.len()]);
+    let mine: Vec<&Match> = ms.iter().filter(|m| m.has(name)).collect();
+    let played: Vec<&&Match> = mine.iter().filter(|m| m.status == Status::Finished).collect();
+    let won = played
+        .iter()
+        .filter(|m| (m.winner == 1 && same_player(&m.p1, name)) || (m.winner == 2 && same_player(&m.p2, name)))
+        .count();
+    let avgs: Vec<f32> = mine
+        .iter()
+        .filter_map(|m| if same_player(&m.p1, name) { m.avg1.as_ref() } else { m.avg2.as_ref() })
+        .filter_map(|a| a.parse::<f32>().ok())
+        .collect();
+    let avg = if avgs.is_empty() { "–".to_string() } else { format!("{:.2}", avgs.iter().sum::<f32>() / avgs.len() as f32) };
+    let best = avgs.iter().cloned().fold(None, |b: Option<f32>, x| Some(b.map_or(x, |b| b.max(x))));
+    let seed = bracket::seed_of(name);
+    let seed_txt = match seed {
+        "" => "Ongeplaatst".to_string(),
+        "Q" => "Kwalificant".to_string(),
+        s => format!("Geplaatst als {s}"),
+    };
+    let alive = core::alive(ms, name);
+    let path = bracket::path(ms, name);
+    let status = if !alive {
+        let r = path.last().map(|s| s.round).unwrap_or(1);
+        format!("Uitgeschakeld in de {}", round_name(r).to_lowercase())
+    } else if let Some(s) = path.iter().find(|s| s.state == 3) {
+        format!("Nu live in de {}", round_name(s.round).to_lowercase())
+    } else if let Some(s) = path.iter().find(|s| s.state == 4) {
+        if s.round == 7 { "Staat in de finale".to_string() } else { format!("Speelt de {}", round_name(s.round).to_lowercase()) }
+    } else {
+        "Wereldkampioen".to_string()
+    };
+    let info = PlayerInfo {
+        name: name.into(),
+        country: fl.name.into(),
+        flag: flag_spec(name),
+        seed: seed_txt.into(),
+        fav: core::player_followed(&ctx.store, name),
+        played: played.len().to_string().into(),
+        won: won.to_string().into(),
+        avg: avg.into(),
+        best: best.map(|b| format!("{b:.2}")).unwrap_or("–".into()).into(),
+        status: status.into(),
+        g1: g(0),
+        g2: g(1),
+        g3: g(2),
+    };
+    let rows = path
+        .iter()
+        .map(|s| {
+            let (score, when, id) = match &s.m {
+                Some(m) if m.status != Status::Upcoming => (score_for(m, name), String::new(), m.id.clone()),
+                Some(m) => (String::new(), format!("{} {}", fmt_day(m.estimate()), fmt_time(m.estimate())), m.id.clone()),
+                None => (String::new(), ROUND_DATES[s.round as usize].to_string(), String::new()),
+            };
+            PathRow {
+                round: round_name(s.round).into(),
+                opp: s.label.clone().into(),
+                flag: s.opponent.as_deref().map(flag_spec).unwrap_or_else(|| flag_spec("")),
+                known: s.opponent.is_some(),
+                score: score.into(),
+                when: when.into(),
+                state: s.state,
+                id: id.into(),
+            }
+        })
+        .collect();
+    (info, rows)
+}
+
+fn bracket_cols(ctx: &Ctx, section: i32) -> Vec<BCol> {
+    let ms = &ctx.cache.matches;
+    let rounds: Vec<(u32, std::ops::Range<usize>)> = if section < 8 {
+        let s = section.max(0) as usize;
+        (1..=4u32).map(|r| (r, (s * 16) >> r..((s + 1) * 16) >> r)).collect()
+    } else {
+        (5..=7u32).map(|r| (r, 0..(128 >> r))).collect()
+    };
+    rounds
+        .into_iter()
+        .map(|(r, js)| {
+            let items: Vec<BMatch> = js
+                .map(|j| {
+                    let (a, b) = bracket::sides(ms, r, j);
+                    let m = match (&a, &b) {
+                        (Some(a), Some(b)) => bracket::find(ms, a, b),
+                        _ => None,
+                    };
+                    let swap = matches!((m, &a), (Some(m), Some(a)) if !same_player(&m.p1, a));
+                    let (s1, s2, w, st, id) = match m {
+                        Some(m) => {
+                            let (x, y) = (m.s1.map(|v| v.to_string()).unwrap_or_default(), m.s2.map(|v| v.to_string()).unwrap_or_default());
+                            let w = m.winner as i32;
+                            let st = match m.status {
+                                Status::Upcoming => 0,
+                                Status::Live => 1,
+                                Status::Finished => 2,
+                            };
+                            if swap {
+                                (y, x, if w == 1 { 2 } else if w == 2 { 1 } else { 0 }, st, m.id.clone())
+                            } else {
+                                (x, y, w, st, m.id.clone())
+                            }
+                        }
+                        None => (String::new(), String::new(), 0, 0, String::new()),
+                    };
+                    BMatch {
+                        id: id.into(),
+                        p1: a.clone().unwrap_or("Nog onbekend".into()).into(),
+                        p2: b.clone().unwrap_or("Nog onbekend".into()).into(),
+                        fl1: flag_spec(a.as_deref().unwrap_or("")),
+                        fl2: flag_spec(b.as_deref().unwrap_or("")),
+                        k1: a.is_some(),
+                        k2: b.is_some(),
+                        s1: s1.into(),
+                        s2: s2.into(),
+                        w,
+                        status: st,
+                    }
+                })
+                .collect();
+            BCol { title: round_name(r as u8).into(), items: ModelRc::new(VecModel::from(items)) }
+        })
+        .collect()
 }

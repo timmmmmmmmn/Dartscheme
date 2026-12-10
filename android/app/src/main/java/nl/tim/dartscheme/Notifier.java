@@ -105,7 +105,7 @@ public final class Notifier {
     }
 
     public static void updateWidget(Context c) {
-        try { DartWidget.render(c.getApplicationContext()); } catch (Throwable ignored) { }
+        try { DartWidget.renderAll(c.getApplicationContext()); } catch (Throwable ignored) { }
     }
 
     public static long versionCode(Context c) {

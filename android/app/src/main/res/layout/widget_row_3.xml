@@ -4,14 +4,14 @@
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingTop="5dp"
-    android:paddingBottom="5dp">
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
     <TextView
         android:id="@+id/left3"
-        android:layout_width="52dp"
+        android:layout_width="54dp"
         android:layout_height="wrap_content"
-        android:textColor="#98989F"
-        android:textSize="15sp"
+        android:textColor="#B3FFFFFF"
+        android:textSize="14sp"
         android:textStyle="bold" />
     <TextView
         android:id="@+id/names3"

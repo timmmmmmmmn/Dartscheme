@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Dartboard } from "board.slint";
-import { T, Icon, LiveDot, Switch, Segmented, Star, LiquidGlass } from "theme.slint";
+import { T, Icon, LiveDot, Switch, Segmented, Star, LiquidGlass, Flag, FlagSpec } from "theme.slint";
 
 export struct MatchRow {
     id: string,
@@ -18,6 +18,8 @@ export struct MatchRow {
     f1: bool,
     f2: bool,
     fm: bool,
+    fl1: FlagSpec,
+    fl2: FlagSpec,
 }
 
 export struct SessionRow {
@@ -31,7 +33,15 @@ export struct SessionRow {
 
 export struct DayRow { wd: string, d: string, m: string, live: bool, past: bool }
 export struct NewsRow { title: string, source: string, ago: string, url: string }
-export struct PlayerRow { name: string, fav: bool, sub: string, out: bool }
+export struct PlayerRow { name: string, fav: bool, sub: string, out: bool, flag: FlagSpec }
+export struct PlayerInfo {
+    name: string, country: string, flag: FlagSpec, seed: string, fav: bool,
+    played: string, won: string, avg: string, best: string, status: string,
+    g1: color, g2: color, g3: color,
+}
+export struct PathRow { round: string, opp: string, flag: FlagSpec, known: bool, score: string, when: string, state: int, id: string }
+export struct BMatch { id: string, p1: string, p2: string, fl1: FlagSpec, fl2: FlagSpec, k1: bool, k2: bool, s1: string, s2: string, w: int, status: int }
+export struct BCol { title: string, items: [BMatch] }
 export struct StatRow { name: string, a: string, b: string, fa: float }
 
 export global App {
@@ -80,6 +90,14 @@ export global App {
     callback query-changed();
     callback ask-permission();
     callback watch();
+    callback open-player(string);
+    callback section-changed();
+    in property <PlayerInfo> player;
+    in property <[PathRow]> player-path;
+    in-out property <bool> player-open;
+    in-out property <int> section: 0;
+    in-out property <int> schedule-mode: 0;
+    in property <[BCol]> bracket;
     callback check-update();
     callback auto-update-changed(bool);
     in property <string> version;
@@ -133,14 +151,25 @@ component Sep inherits Rectangle {
     }
 }
 
-component Name inherits Text {
+component Name inherits HorizontalLayout {
+    in property <string> text;
+    in property <FlagSpec> flag;
     in property <bool> win;
     in property <bool> lose;
-    color: self.lose ? T.text2 : T.text;
-    font-family: T.font;
-    font-weight: self.win ? 700 : 500;
-    font-size: 17px;
-    overflow: elide;
+    spacing: 8px;
+    VerticalLayout {
+        alignment: center;
+        Flag { f: root.flag; width: 20px; height: 14px; opacity: root.lose ? 0.55 : 1; }
+    }
+    Text {
+        text: root.text;
+        color: root.lose ? T.text2 : T.text;
+        font-family: T.font;
+        font-weight: root.win ? 700 : 500;
+        font-size: 17px;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
 }
 
 component Score inherits Text {
@@ -169,8 +198,8 @@ component MatchCell inherits Rectangle {
             alignment: center;
             spacing: 2px;
             horizontal-stretch: 1;
-            Name { text: root.m.p1; win: root.m.w == 1; lose: root.m.w == 2; }
-            Name { text: root.m.p2; win: root.m.w == 2; lose: root.m.w == 1; }
+            Name { text: root.m.p1; flag: root.m.fl1; win: root.m.w == 1; lose: root.m.w == 2; }
+            Name { text: root.m.p2; flag: root.m.fl2; win: root.m.w == 2; lose: root.m.w == 1; }
             if root.sub: Text {
                 text: root.m.meta;
                 color: T.text2;
@@ -425,11 +454,366 @@ component DayPicker inherits Flickable {
     }
 }
 
+component StatTile inherits Rectangle {
+    in property <string> v;
+    in property <string> k;
+    height: 76px;
+    border-radius: 18px;
+    background: T.cell;
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.v; color: T.text; font-family: T.font; font-weight: 700; font-size: 22px; horizontal-alignment: center; }
+        Text { text: root.k; color: T.text2; font-family: T.font; font-size: 13px; horizontal-alignment: center; }
+    }
+}
+
+component PathCell inherits Rectangle {
+    in property <PathRow> r;
+    in property <bool> last;
+    height: 70px;
+    background: ta.pressed && root.r.id != "" ? T.cell-pressed : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 18px;
+        spacing: 12px;
+        // statusbolletje
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 13px;
+                background: root.r.state == 1 ? T.green : root.r.state == 2 ? T.red : root.r.state == 3 ? T.red : root.r.state == 4 ? T.blue : T.fill;
+                if root.r.state == 1: Icon { width: 14px; height: 14px; commands: "M5 12.5l4.5 4.5L19 7.5"; tone: #FFFFFF; stroke-width: 3px; }
+                if root.r.state == 2: Icon { width: 12px; height: 12px; commands: "M6 6l12 12M18 6L6 18"; tone: #FFFFFF; stroke-width: 3px; }
+                if root.r.state == 3: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: #FFFFFF; }
+                if root.r.state == 4: Path { width: 10px; height: 11px; viewbox-width: 11; viewbox-height: 12; commands: "M1 0L11 6L1 12Z"; fill: #FFFFFF; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.r.round; color: T.text2; font-family: T.font; font-size: 15px; }
+            HorizontalLayout {
+                spacing: 8px;
+                if root.r.known: VerticalLayout { alignment: center; Flag { f: root.r.flag; width: 20px; height: 14px; } }
+                Text {
+                    text: root.r.opp;
+                    color: root.r.known ? T.text : T.text2;
+                    font-family: T.font;
+                    font-weight: root.r.known ? 600 : 400;
+                    font-size: 17px;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.r.score != "" ? root.r.score : root.r.when;
+                color: root.r.score != "" ? (root.r.state == 2 ? T.red : T.text) : T.text2;
+                font-family: T.font;
+                font-weight: root.r.score != "" ? 700 : 400;
+                font-size: 17px;
+                horizontal-alignment: right;
+            }
+        }
+    }
+    if !root.last: Sep { y: parent.height - 1px; inset: 54px; }
+    ta := TouchArea {
+        clicked => {
+            if (root.r.id != "") {
+                App.open-match(root.r.id);
+            }
+        }
+    }
+}
+
+component PlayerSheet inherits Rectangle {
+    in property <length> safe-top;
+    in property <length> safe-bottom;
+    property <bool> open: App.player-open;
+    Rectangle {
+        background: root.open ? rgba(0, 0, 0, 0.5) : transparent;
+        animate background { duration: 240ms; }
+        TouchArea {
+            enabled: root.open;
+            clicked => { App.player-open = false; }
+        }
+    }
+    pane := Rectangle {
+        height: root.height - root.safe-top - 10px;
+        y: root.open ? root.height - self.height : root.height + 30px;
+        animate y { duration: 460ms; easing: spring(0.1); }
+        background: T.bg;
+        border-top-left-radius: 30px;
+        border-top-right-radius: 30px;
+        clip: true;
+        TouchArea { }
+        f := Flickable {
+            content-height: col.preferred-height + root.safe-bottom + 20px;
+            col := VerticalLayout {
+                y: 0;
+                width: f.width;
+                height: self.preferred-height;
+                // kop met landkleuren
+                Rectangle {
+                    height: 250px;
+                    background: #000000;
+                    clip: true;
+                    Rectangle {
+                        x: -parent.width * 0.35;
+                        y: -parent.height * 0.6;
+                        width: parent.width * 1.1;
+                        height: self.width;
+                        background: @radial-gradient(circle, App.player.g1.with-alpha(0.85) 0%, App.player.g1.with-alpha(0.25) 40%, transparent 70%);
+                    }
+                    Rectangle {
+                        x: parent.width * 0.35;
+                        y: -parent.height * 0.3;
+                        width: parent.width * 1.0;
+                        height: self.width;
+                        background: @radial-gradient(circle, App.player.g2.with-alpha(0.75) 0%, App.player.g2.with-alpha(0.2) 40%, transparent 70%);
+                    }
+                    Rectangle {
+                        x: parent.width * 0.0;
+                        y: parent.height * 0.35;
+                        width: parent.width * 0.9;
+                        height: self.width;
+                        background: @radial-gradient(circle, App.player.g3.with-alpha(0.5) 0%, transparent 65%);
+                    }
+                    Rectangle {
+                        background: @linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.15) 50%, T.bg 100%);
+                    }
+                    Rectangle {
+                        y: 8px;
+                        width: 36px;
+                        height: 5px;
+                        border-radius: 2.5px;
+                        background: rgba(255, 255, 255, 0.5);
+                    }
+                    Rectangle {
+                        x: parent.width - 48px;
+                        y: 18px;
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 16px;
+                        background: rgba(0, 0, 0, 0.35);
+                        Icon { width: 13px; height: 13px; commands: "M6 6l12 12M18 6L6 18"; tone: #FFFFFF; stroke-width: 2.6px; }
+                        TouchArea { clicked => { App.player-open = false; } }
+                    }
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 12px;
+                        padding-bottom: 14px;
+                        alignment: end;
+                        spacing: 6px;
+                        Flag { f: App.player.flag; width: 46px; height: 32px; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: App.player.name;
+                                color: #FFFFFF;
+                                font-family: T.font;
+                                font-weight: 700;
+                                font-size: 30px;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Star { on: App.player.fav; size: 28px; clicked => { App.toggle-player(App.player.name); } }
+                            }
+                        }
+                        Text {
+                            text: App.player.country + " · " + App.player.seed;
+                            color: rgba(255, 255, 255, 0.75);
+                            font-family: T.font;
+                            font-size: 17px;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 0px;
+                    Text {
+                        text: App.player.status;
+                        color: T.text;
+                        font-family: T.font;
+                        font-weight: 600;
+                        font-size: 17px;
+                        height: 36px;
+                        vertical-alignment: center;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        padding-top: 6px;
+                        StatTile { v: App.player.played; k: "Gespeeld"; }
+                        StatTile { v: App.player.won; k: "Gewonnen"; }
+                        StatTile { v: App.player.avg; k: "Gemiddelde"; }
+                        StatTile { v: App.player.best; k: "Hoogste"; }
+                    }
+                    Header { text: "Weg naar de titel"; }
+                    Group {
+                        height: pc.preferred-height;
+                        pc := VerticalLayout {
+                            for r[i] in App.player-path: PathCell { r: r; last: i == App.player-path.length - 1; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ───────────── bracket ─────────────
+
+component BLine inherits HorizontalLayout {
+    in property <string> name;
+    in property <FlagSpec> flag;
+    in property <bool> known;
+    in property <string> score;
+    in property <bool> win;
+    in property <bool> lose;
+    height: 24px;
+    spacing: 8px;
+    if root.known: VerticalLayout { alignment: center; Flag { f: root.flag; width: 18px; height: 12px; opacity: root.lose ? 0.5 : 1; } }
+    Text {
+        text: root.name;
+        color: !root.known ? T.text3 : root.lose ? T.text2 : T.text;
+        font-family: T.font;
+        font-weight: root.win ? 700 : 500;
+        font-size: 15px;
+        overflow: elide;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    Text {
+        text: root.score;
+        color: root.lose ? T.text2 : T.text;
+        font-family: T.font;
+        font-weight: 700;
+        font-size: 15px;
+        vertical-alignment: center;
+        width: 14px;
+        horizontal-alignment: right;
+    }
+}
+
+component BracketView inherits Flickable {
+    in property <[BCol]> cols;
+    property <length> cw: 196px;
+    property <length> gap: 32px;
+    property <length> rowh: 76px;
+    property <length> top: 44px;
+    property <int> first: root.cols.length > 0 ? root.cols[0].items.length : 1;
+    content-width: root.cols.length * (root.cw + root.gap) + 16px;
+    content-height: root.first * root.rowh + root.top + 140px;
+    for col[c] in root.cols: colr := Rectangle {
+        property <length> slot: (root.first * root.rowh) / max(1, col.items.length);
+        x: 16px + c * (root.cw + root.gap);
+        y: 0;
+        width: root.cw;
+        height: root.content-height;
+        Text {
+            y: 12px;
+            x: 4px;
+            text: col.title;
+            color: T.text2;
+            font-family: T.font;
+            font-weight: 600;
+            font-size: 15px;
+        }
+        for m[i] in col.items: Rectangle {
+            x: 0;
+            y: root.top + i * colr.slot + (colr.slot - 64px) / 2;
+            width: root.cw;
+            height: 64px;
+            // verbindingslijnen naar de vorige ronde
+            if c > 0: Rectangle { x: -root.gap / 2; y: 32px - colr.slot / 4; width: 1px; height: colr.slot / 2; background: T.sep; }
+            if c > 0: Rectangle { x: -root.gap / 2; y: 32px; width: root.gap / 2; height: 1px; background: T.sep; }
+            if c > 0: Rectangle { x: -root.gap; y: 32px - colr.slot / 4; width: root.gap / 2; height: 1px; background: T.sep; }
+            if c > 0: Rectangle { x: -root.gap; y: 32px + colr.slot / 4; width: root.gap / 2; height: 1px; background: T.sep; }
+            Rectangle {
+                border-radius: 14px;
+                background: bt.pressed ? T.cell-pressed : T.cell;
+                border-width: m.status == 1 ? 1.5px : 0px;
+                border-color: T.red;
+                VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    alignment: center;
+                    spacing: 2px;
+                    BLine { name: m.p1; flag: m.fl1; known: m.k1; score: m.s1; win: m.w == 1; lose: m.w == 2; }
+                    BLine { name: m.p2; flag: m.fl2; known: m.k2; score: m.s2; win: m.w == 2; lose: m.w == 1; }
+                }
+                bt := TouchArea {
+                    clicked => {
+                        if (m.id != "") {
+                            App.open-match(m.id);
+                        } else if (m.k1) {
+                            App.open-player(m.p1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component SectionPicker inherits Flickable {
+    height: 46px;
+    property <[string]> items: ["Deel 1", "Deel 2", "Deel 3", "Deel 4", "Deel 5", "Deel 6", "Deel 7", "Deel 8", "Finale"];
+    property <length> w: 84px;
+    content-width: self.items.length * (self.w + 8px) + 24px;
+    Rectangle {
+        x: 16px + App.section * (root.w + 8px);
+        y: 4px;
+        width: root.w;
+        height: 38px;
+        border-radius: 19px;
+        background: T.text;
+        animate x { duration: 380ms; easing: spring(0.25); }
+    }
+    for it[i] in root.items: Rectangle {
+        x: 16px + i * (root.w + 8px);
+        y: 4px;
+        width: root.w;
+        height: 38px;
+        border-radius: 19px;
+        background: i == App.section ? transparent : T.cell;
+        Text {
+            text: it;
+            color: i == App.section ? T.bg : T.text;
+            font-family: T.font;
+            font-weight: 600;
+            font-size: 15px;
+        }
+        TouchArea { clicked => { App.section = i; App.section-changed(); } }
+    }
+}
+
 component Schedule inherits Rectangle {
     in property <length> top;
     in property <length> bottom;
-    picker := DayPicker { y: root.top + 8px; }
+    seg := Segmented {
+        x: 16px;
+        y: root.top + 12px;
+        width: root.width - 32px;
+        items: ["Dagen", "Bracket"];
+        current <=> App.schedule-mode;
+    }
+    picker := DayPicker {
+        y: seg.y + seg.height + 4px;
+        visible: App.schedule-mode == 0;
+    }
     list := Scroller {
+        visible: App.schedule-mode == 0;
         y: picker.y + picker.height;
         height: root.height - self.y;
         top: 0;
@@ -452,6 +836,16 @@ component Schedule inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+    }
+    sp := SectionPicker {
+        visible: App.schedule-mode == 1;
+        y: seg.y + seg.height + 10px;
+    }
+    BracketView {
+        visible: App.schedule-mode == 1;
+        y: sp.y + sp.height;
+        height: root.height - self.y;
+        cols: App.bracket;
     }
 }
 
@@ -511,10 +905,16 @@ component News inherits Scroller {
 component PlayerCell inherits Rectangle {
     in property <PlayerRow> p;
     height: 76px;
+    background: pa.pressed ? T.cell-pressed : transparent;
+    pa := TouchArea { clicked => { App.open-player(root.p.name); } }
     HorizontalLayout {
         padding-left: 18px;
         padding-right: 6px;
-        spacing: 8px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Flag { f: root.p.flag; width: 30px; height: 21px; opacity: root.p.out ? 0.5 : 1; }
+        }
         VerticalLayout {
             alignment: center;
             spacing: 2px;
@@ -540,7 +940,7 @@ component PlayerCell inherits Rectangle {
             Star { on: root.p.fav; clicked => { App.toggle-player(root.p.name); } }
         }
     }
-    Sep { y: parent.height - 1px; }
+    Sep { y: parent.height - 1px; inset: 62px; }
 }
 
 component SearchScreen inherits Rectangle {
@@ -995,7 +1395,12 @@ component Sheet inherits Rectangle {
                         alignment: center;
                         horizontal-stretch: 1;
                         spacing: 6px;
-                        Text { text: App.detail.p1; color: App.detail.w == 2 ? T.text2 : T.text; font-family: T.font; font-weight: 700; font-size: 20px; wrap: word-wrap; horizontal-alignment: center; }
+                        HorizontalLayout { alignment: center; Flag { f: App.detail.fl1; width: 40px; height: 28px; } }
+                        Rectangle {
+                            height: t1.preferred-height;
+                            t1 := Text { width: parent.width; text: App.detail.p1; color: App.detail.w == 2 ? T.text2 : T.text; font-family: T.font; font-weight: 700; font-size: 20px; wrap: word-wrap; horizontal-alignment: center; }
+                            TouchArea { clicked => { App.open-player(App.detail.p1); } }
+                        }
                         HorizontalLayout { alignment: center; Star { on: App.detail.f1; clicked => { App.toggle-player(App.detail.p1); } } }
                     }
                     VerticalLayout {
@@ -1027,7 +1432,12 @@ component Sheet inherits Rectangle {
                         alignment: center;
                         horizontal-stretch: 1;
                         spacing: 6px;
-                        Text { text: App.detail.p2; color: App.detail.w == 1 ? T.text2 : T.text; font-family: T.font; font-weight: 700; font-size: 20px; wrap: word-wrap; horizontal-alignment: center; }
+                        HorizontalLayout { alignment: center; Flag { f: App.detail.fl2; width: 40px; height: 28px; } }
+                        Rectangle {
+                            height: t2.preferred-height;
+                            t2 := Text { width: parent.width; text: App.detail.p2; color: App.detail.w == 1 ? T.text2 : T.text; font-family: T.font; font-weight: 700; font-size: 20px; wrap: word-wrap; horizontal-alignment: center; }
+                            TouchArea { clicked => { App.open-player(App.detail.p2); } }
+                        }
                         HorizontalLayout { alignment: center; Star { on: App.detail.f2; clicked => { App.toggle-player(App.detail.p2); } } }
                     }
                 }
@@ -1141,6 +1551,10 @@ export component AppWindow inherits Window {
         init => { self.focus(); }
         key-pressed(e) => {
             if (e.text == Key.Back || e.text == Key.Escape) {
+                if (App.player-open) {
+                    App.player-open = false;
+                    return accept;
+                }
                 if (App.detail-open) {
                     App.detail-open = false;
                     return accept;
@@ -1252,6 +1666,8 @@ export component AppWindow inherits Window {
         }
 
         Sheet { safe-bottom: root.sab; }
+
+        PlayerSheet { safe-top: root.sat; safe-bottom: root.sab; }
 
         Toast { top: root.sat + 6px; height: 0px; y: 0; }
     }
