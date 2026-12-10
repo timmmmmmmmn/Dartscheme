@@ -3,7 +3,7 @@ name: APK
 on:
   push:
     branches: [main]
-    paths-ignore: ["site/**", ".github/workflows/site.yml"]
+    paths-ignore: ["site/**", "wrangler.toml"]
   workflow_dispatch:
 
 permissions:

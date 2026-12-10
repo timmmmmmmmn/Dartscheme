@@ -1,0 +1,10 @@
+# Website dartscheme.timvanbergen.nl (Cloudflare Worker met statische bestanden)
+name = "dartscheme"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./site"
+
+[[routes]]
+pattern = "dartscheme.timvanbergen.nl"
+custom_domain = true
