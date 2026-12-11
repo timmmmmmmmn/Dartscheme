@@ -369,10 +369,16 @@ pub fn now_bar(store: &Store, cache: &Cache) -> Note {
                 (Some(x), Some(y)) => format!(" · gem. {x} – {y}"),
                 _ => String::new(),
             };
+            let flag = |p: &str| crate::countries::code_of(p).map(crate::countries::emoji).unwrap_or_default();
+            let land = |p: &str| crate::countries::code_of(p).map(|c| crate::countries::flag(c).name.to_string()).unwrap_or_default();
+            let who = |p: &str| {
+                let l = land(p);
+                if l.is_empty() { p.to_string() } else { format!("{p} ({l})") }
+            };
             let mut n = note(
                 NOW_ID,
-                format!("{} {a} – {b} {}", crate::bracket::last(&m.p1), crate::bracket::last(&m.p2)),
-                format!("{legs}{}{avg}", round_name(m.round)),
+                format!("{} {} {a} – {b} {} {}", flag(&m.p1), crate::bracket::last(&m.p1), crate::bracket::last(&m.p2), flag(&m.p2)).trim().to_string(),
+                format!("{} – {}\n{legs}{}{avg}", who(&m.p1), who(&m.p2), round_name(m.round)),
                 true,
                 true,
             );
