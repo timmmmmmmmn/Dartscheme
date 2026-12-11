@@ -104,9 +104,43 @@ pub fn now() -> i64 {
 pub fn refresh(dir: &Path, _store: &mut Store, cache: &mut Cache, _full: bool) -> Result<(), String> {
     let rows = crate::wiki::fetch(&crate::http::agent())?;
     crate::wiki::merge(&mut cache.matches, &rows);
+    infer_live(&mut cache.matches, now());
     cache.updated = now();
     save_cache(dir, cache);
     Ok(())
+}
+
+/// Wikipedia loopt achter: in een lopende sessie is de eerste niet-afgeronde partij
+/// (op volgorde) vrijwel zeker bezig. Die markeren we als live.
+pub fn infer_live(matches: &mut [Match], t: i64) {
+    let mut sessions: Vec<i64> = matches.iter().map(|m| m.session).filter(|s| *s > 0 && *s <= t && t < s + 7 * 3600).collect();
+    sessions.sort();
+    sessions.dedup();
+    for s in sessions {
+        if matches.iter().any(|m| m.session == s && m.status == Status::Live) {
+            continue;
+        }
+        let idx = matches
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.session == s && m.status == Status::Upcoming)
+            .min_by_key(|(_, m)| m.order)
+            .map(|(i, _)| i);
+        // alleen als alle eerdere partijen in die sessie klaar zijn
+        if let Some(i) = idx {
+            let ord = matches[i].order;
+            let earlier_done = matches.iter().filter(|m| m.session == s && m.order < ord).all(|m| m.status == Status::Finished);
+            if earlier_done {
+                let m = &mut matches[i];
+                m.status = Status::Live;
+                m.s1 = Some(m.s1.unwrap_or(0));
+                m.s2 = Some(m.s2.unwrap_or(0));
+                if m.start.is_none() {
+                    m.start = Some(t);
+                }
+            }
+        }
+    }
 }
 
 pub fn refresh_news(cache: &mut Cache) -> Result<(), String> {
@@ -382,7 +416,15 @@ pub fn write_widget(dir: &Path, cache: &Cache, store: &Store) {
         .iter()
         .find(|m| m.status == Status::Live)
         .or_else(|| upcoming.first().copied())
-        .map(|m| item(m))
+        .map(|m| {
+            let mut v = item(m);
+            if m.status == Status::Live {
+                if let Some(n) = upcoming.iter().find(|n| n.id != m.id) {
+                    v["after"] = serde_json::json!(format!("Hierna {} – {}", crate::bracket::last(&n.p1), crate::bracket::last(&n.p2)));
+                }
+            }
+            v
+        })
         .unwrap_or(serde_json::Value::Null);
     let hero = pick.first().map(|m| item(m)).unwrap_or(serde_json::Value::Null);
     let title = if cache.matches.iter().any(|m| m.status == Status::Live) { "Nu live" } else { "WK Darts" };

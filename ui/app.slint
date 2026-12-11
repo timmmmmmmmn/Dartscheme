@@ -111,6 +111,10 @@ export global App {
     in property <color> hero-g1: #0F8A57;
     in property <color> hero-g2: #B3122E;
     in property <color> hero-g1b: #FFFFFF;
+    in property <int> hero-mode;
+    in property <MatchRow> hero-match;
+    in property <string> hero-label;
+    in property <string> hero-next;
     in property <color> hero-g2b: #FFFFFF;
 }
 
@@ -346,7 +350,7 @@ component Hero inherits Rectangle {
     background: T.cell;
     border-radius: 26px;
     clip: true;
-    height: col.preferred-height;
+    height: App.hero-mode == 1 ? mcol.preferred-height : col.preferred-height;
     Rectangle {
         x: -parent.width * 0.45;
         y: -parent.height * 0.9;
@@ -383,6 +387,8 @@ component Hero inherits Rectangle {
         opacity: 0.16;
     }
     col := VerticalLayout {
+        visible: App.hero-mode == 0;
+        height: App.hero-mode == 0 ? self.preferred-height : 0px;
         padding: 22px;
         padding-top: 24px;
         spacing: 6px;
@@ -419,6 +425,56 @@ component Hero inherits Rectangle {
                 animate width { duration: 700ms; easing: spring(0.15); }
             }
         }
+    }
+    mcol := VerticalLayout {
+        visible: App.hero-mode == 1;
+        y: 0;
+        height: App.hero-mode == 1 ? self.preferred-height : 0px;
+        padding: 20px;
+        padding-top: 18px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            if App.hero-match.status == 1: VerticalLayout { alignment: center; LiveDot { } }
+            Text { text: App.hero-label; color: App.hero-match.status == 1 ? T.red : T.text2; font-family: T.font; font-weight: 600; font-size: 15px; overflow: elide; horizontal-stretch: 1; }
+        }
+        for side[i] in [1, 2]: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: center; Flag { f: i == 0 ? App.hero-match.fl1 : App.hero-match.fl2; width: 34px; height: 24px; } }
+            Text {
+                text: i == 0 ? App.hero-match.p1 : App.hero-match.p2;
+                color: T.text;
+                font-family: T.font;
+                font-weight: 700;
+                font-size: 24px;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if App.hero-match.status == 1 && App.hero-match.l1 != "": Text {
+                text: i == 0 ? App.hero-match.l1 : App.hero-match.l2;
+                color: T.text2;
+                font-family: T.font;
+                font-size: 20px;
+                vertical-alignment: center;
+            }
+            if App.hero-match.status != 0: Text {
+                text: i == 0 ? App.hero-match.s1 : App.hero-match.s2;
+                color: T.text;
+                font-family: T.font;
+                font-weight: 700;
+                font-size: 30px;
+                vertical-alignment: center;
+                width: 26px;
+                horizontal-alignment: right;
+            }
+        }
+        if App.hero-next != "": Rectangle { height: 1px; background: rgba(255, 255, 255, 0.12); }
+        if App.hero-next != "": Text { text: App.hero-next; color: T.text2; font-family: T.font; font-size: 15px; overflow: elide; }
+    }
+    TouchArea {
+        enabled: App.hero-mode == 1;
+        clicked => { App.open-match(App.hero-match.id); }
     }
 }
 

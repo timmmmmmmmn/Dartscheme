@@ -125,6 +125,10 @@ public class DartWidget extends AppWidgetProvider {
                     v.setTextColor(R.id.when, live ? 0xFFFF6B61 : 0xCCFFFFFF);
                     String mid = s.isEmpty() ? " – " : "  " + s + "  ";
                     v.setTextViewText(R.id.match, hero.optString("l1") + mid + hero.optString("l2"));
+                    String after = hero.optString("after");
+                    if (live && !after.isEmpty()) {
+                        v.setTextViewText(R.id.when, "● " + after);
+                    }
                     break;
                 }
                 case SQUARE: {

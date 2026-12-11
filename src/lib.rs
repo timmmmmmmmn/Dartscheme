@@ -354,6 +354,29 @@ fn render(ui: &AppWindow, ctx: &mut Ctx) {
             app.set_hero_g2b(glow2(&m.p2).1);
         }
     }
+    {
+        let mut up: Vec<&Match> = ms.iter().filter(|m| m.status == Status::Upcoming && m.session > 0).collect();
+        up.sort_by_key(|m| (m.session, m.order));
+        let mut lv: Vec<&Match> = ms.iter().filter(|m| m.status == Status::Live).collect();
+        lv.sort_by_key(|m| (m.session, m.order));
+        let feat = lv.first().copied().or_else(|| up.first().copied());
+        let mode = champion.is_none() && feat.is_some() && t >= first - 3 * 3600;
+        app.set_hero_mode(if mode { 1 } else { 0 });
+        if let Some(m) = feat {
+            app.set_hero_match(row(&ctx.store, m, false));
+            let label = if m.status == Status::Live {
+                format!("Nu bezig · {}", round_name(m.round))
+            } else {
+                format!("Volgende partij · {} {}", cap_day(m.estimate()), fmt_time(m.estimate()))
+            };
+            app.set_hero_label(label.into());
+            let after = up.iter().find(|n| n.id != m.id);
+            app.set_hero_next(match after {
+                Some(n) => format!("Hierna {} – {} · {}", bracket::last(&n.p1), bracket::last(&n.p2), fmt_time(n.estimate())).into(),
+                None => "".into(),
+            });
+        }
+    }
     let mk = |v: Vec<MatchRow>| ModelRc::new(VecModel::from(v));
     let live: Vec<MatchRow> = ms.iter().filter(|m| m.status == Status::Live).map(|m| row(&ctx.store, m, false)).collect();
     app.set_live(mk(live));
