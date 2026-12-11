@@ -65,7 +65,8 @@ public final class Notifier {
         ex.putBoolean("android.requestPromotedOngoing", true);
         if (!shortText.isEmpty()) ex.putString("android.shortCriticalText", shortText);
         Notification n = new Notification.Builder(c, CH_NOW)
-                .setSmallIcon(R.drawable.ic_stat_dart)
+                .setSmallIcon(R.drawable.ic_stat_empty)
+                .setColor(0xFF2C2C2E)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body))
