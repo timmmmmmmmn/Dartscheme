@@ -16,7 +16,7 @@ darters en partijen, of desgewenst alle uitslagen. Werkt ook als de app dicht is
 meldingen nodig zijn en wanneer de volgende controle moet.
 
 ## Opbouw
-- `src/` – Rust: `schedule.rs` (vast schema + 1e-ronde-loting), `sofa.rs` (live data), `news.rs`,
+- `src/` – Rust: `schedule.rs` (vast schema + 1e-ronde-loting), `wiki.rs` (uitslagen), `live.rs` (live standen: BBC-liveblog + live-score-dienst van Dartsnieuws.com), `news.rs`,
   `core.rs` (opslag + meldingslogica), `platform.rs` (JNI), `lib.rs` (UI-koppeling)
 - `ui/` – Slint-interface (`app.slint`, `theme.slint`), fonts Barlow Condensed + Instrument Sans
 - `android/` – NativeActivity-schil + twee kleine Java-klassen voor meldingen/alarmen (Android-API's)

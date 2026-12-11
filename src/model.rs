@@ -33,6 +33,15 @@ pub struct Match {
     pub avg2: Option<String>,
     #[serde(default)]
     pub sets: Vec<(u8, u8)>,
+    /// Geplande aanvangstijd volgens de live-score-dienst (UTC)
+    #[serde(default)]
+    pub eta: Option<i64>,
+    #[serde(default)]
+    pub t180: Option<(u32, u32)>,
+    #[serde(default)]
+    pub co: Option<(String, String)>,
+    #[serde(default)]
+    pub hi_co: Option<(u32, u32)>,
 }
 
 impl Match {
@@ -47,8 +56,13 @@ impl Match {
         if self.status != Status::Upcoming {
             return self.start.unwrap_or(self.session);
         }
+        if let Some(e) = self.eta {
+            if e >= self.session {
+                return e;
+            }
+        }
         let per = match self.round {
-            1 | 2 => 55,
+            1 | 2 => 60,
             3 | 4 => 70,
             5 => 90,
             _ => 110,

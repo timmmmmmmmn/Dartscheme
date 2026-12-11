@@ -10,6 +10,7 @@ pub mod platform;
 pub mod schedule;
 pub mod http;
 pub mod wiki;
+pub mod live;
 pub mod update;
 
 use crate::core::{now, Cache, Store};
@@ -453,7 +454,7 @@ fn render(ui: &AppWindow, ctx: &mut Ctx) {
             app.set_detail(row(&ctx.store, m, false));
             let est = m.estimate();
             app.set_detail_when(
-                format!("{} · {} · best of {}", cap(&fmt_day(est)), round_name(m.round), best_of(m.round))
+                format!("{} · {} · eerste tot {} sets", cap(&fmt_day(est)), round_name(m.round), best_of(m.round) / 2 + 1)
                 .into(),
             );
         }
@@ -562,6 +563,17 @@ fn load_stats(weak: &slint::Weak<AppWindow>, ctx: &Shared) {
         if let (Some(a), Some(b)) = (&m.avg1, &m.avg2) {
             let (x, y) = (num(a), num(b));
             rows.push(StatRow { name: "Gemiddelde".into(), a: a.clone().into(), b: b.clone().into(), fa: if x + y > 0.0 { x / (x + y) } else { 0.5 } });
+        }
+        let frac = |x: f32, y: f32| if x + y > 0.0 { x / (x + y) } else { 0.5 };
+        if let Some((a, b)) = m.t180 {
+            rows.push(StatRow { name: "180's".into(), a: a.to_string().into(), b: b.to_string().into(), fa: frac(a as f32, b as f32) });
+        }
+        if let Some((a, b)) = m.hi_co {
+            rows.push(StatRow { name: "Hoogste finish".into(), a: a.to_string().into(), b: b.to_string().into(), fa: frac(a as f32, b as f32) });
+        }
+        if let Some((a, b)) = &m.co {
+            let p = |s: &str| s.trim_end_matches('%').parse::<f32>().unwrap_or(0.0);
+            rows.push(StatRow { name: "Finishpercentage".into(), a: a.clone().into(), b: b.clone().into(), fa: frac(p(a), p(b)) });
         }
         for (i, (a, b)) in m.sets.iter().enumerate() {
             rows.push(StatRow {

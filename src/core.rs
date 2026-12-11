@@ -100,12 +100,39 @@ pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-/// Haal uitslagen/schema op (Wikipedia) en verwerk in de cache.
+/// Haal uitslagen/schema op (Wikipedia) en live standen (BBC-liveblog en de live-score-dienst
+/// achter Dartsnieuws.com), en verwerk alles in de cache.
 pub fn refresh(dir: &Path, _store: &mut Store, cache: &mut Cache, _full: bool) -> Result<(), String> {
-    let rows = crate::wiki::fetch(&crate::http::agent())?;
-    crate::wiki::merge(&mut cache.matches, &rows);
-    infer_live(&mut cache.matches, now());
-    cache.updated = now();
+    let a = crate::http::agent();
+    let t = now();
+    let wiki = crate::wiki::fetch(&a);
+    if let Ok(rows) = &wiki {
+        crate::wiki::merge(&mut cache.matches, rows);
+    }
+    let games = crate::live::games(&a);
+    if let Ok(g) = &games {
+        crate::live::apply_games(&mut cache.matches, g);
+    }
+    let in_session = schedule::sessions().iter().any(|s| t >= s.start - 1800 && t < s.start + 7 * 3600);
+    let bbc = if in_session || cache.matches.iter().any(|m| m.status == Status::Live) {
+        crate::live::bbc(&mut cache.matches, t)
+    } else {
+        Ok(0)
+    };
+    if let Err(e) = &games {
+        log::warn!("live-scores: {e}");
+    }
+    if let Err(e) = &bbc {
+        log::warn!("bbc: {e}");
+    }
+    // Zonder live-bron: schatten welke partij bezig is
+    if games.is_err() && !matches!(bbc, Ok(n) if n > 0) {
+        infer_live(&mut cache.matches, t);
+    }
+    if wiki.is_err() && games.is_err() && bbc.is_err() {
+        return Err(wiki.err().unwrap_or_default());
+    }
+    cache.updated = t;
     save_cache(dir, cache);
     Ok(())
 }
@@ -240,7 +267,7 @@ pub fn check(dir: &Path) -> (i64, Vec<Note>) {
                 Status::Live if followed && prev_status == Status::Upcoming => notes.push(Note {
                     id: nid(&format!("l{key}")),
                     title: format!("🔴 Begonnen: {} – {}", m.p1, m.p2),
-                    body: format!("{} · best of {} sets", round_name(m.round), crate::model::best_of(m.round)),
+                    body: format!("{} · eerste tot {} sets", round_name(m.round), crate::model::best_of(m.round) / 2 + 1),
                     live: true,
                     watch: true,
                 }),
