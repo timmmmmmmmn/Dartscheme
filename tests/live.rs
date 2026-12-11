@@ -60,3 +60,31 @@ fn assendelft() {
     assert_eq!(ms[0].t180, Some((1, 2)));
     assert_eq!(ms[1].estimate(), s + 2 * 3600 + 5 * 60);
 }
+
+#[test]
+fn geen_paniek_op_rare_invoer() {
+    let rare = ["", "<", "<script", "*", "LIVE:", "A 1-", "A 1-2 (", "A 1-2 (3-", "Ä 1–2 (1–1) Ö*", "é 9-9 ü", "<p>Cullen 1-0 (1-0) Morris</p><", "€€€ 1-1 €€€", "/sport/darts/live/"];
+    for r in rare {
+        let _ = parse_line(r);
+        let _ = text_lines(r);
+    }
+    let mut s = String::new();
+    for i in 0..3000u32 {
+        s.push(char::from_u32(32 + (i * 7919) % 2000).unwrap_or('x'));
+        if i % 37 == 0 { s.push_str(" 1-0 (2-1) "); }
+        if i % 53 == 0 { s.push('<'); }
+    }
+    for l in text_lines(&s) { let _ = parse_line(&l); }
+}
+
+#[test]
+fn wikipedia_draait_uitslag_niet_terug() {
+    let mut ms = vec![m("Joe Cullen", "Tommy Morris", 1797015600)];
+    ms[0].status = Status::Finished;
+    ms[0].winner = 1;
+    ms[0].s1 = Some(3);
+    ms[0].s2 = Some(1);
+    let row = dartscheme::wiki::Row { round: 1, session: 1797015600, order: 1, p1: "Joe Cullen".into(), p2: "Tommy Morris".into(), s1: None, s2: None, avg1: None, avg2: None, sets: vec![], bold: 0 };
+    dartscheme::wiki::merge(&mut ms, &[row]);
+    assert_eq!((ms[0].status, ms[0].s1), (Status::Finished, Some(3)));
+}

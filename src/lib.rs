@@ -517,11 +517,16 @@ fn refresh(weak: &slint::Weak<AppWindow>, ctx: &Shared, full: bool, news: bool, 
             let c = lock(&ctx);
             (c.dir.clone(), c.store.clone(), c.cache.clone())
         };
-        let res = {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _g = core::LOCK.lock().unwrap_or_else(|e| e.into_inner());
             core::refresh(&dir, &mut store, &mut cache, full)
+        }))
+        .unwrap_or_else(|_| Err("onverwachte fout".into()));
+        let news_res = if news {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| core::refresh_news(&mut cache))).unwrap_or_else(|_| Err("nieuws".into()))
+        } else {
+            Ok(())
         };
-        let news_res = if news { core::refresh_news(&mut cache) } else { Ok(()) };
         {
             let ids = store.ids;
             let mut c = lock(&ctx);

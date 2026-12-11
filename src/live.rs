@@ -183,7 +183,7 @@ fn bbc_lines(t: i64) -> Result<((i64, i64), Vec<Line>), String> {
             if !id.is_empty() && !ids.contains(&id) {
                 ids.push(id);
             }
-            rest = &tail[1..];
+            rest = tail;
         }
         c.url = ids.first().map(|id| format!("https://www.bbc.com/sport/darts/live/{id}"));
         c.url_at = t;

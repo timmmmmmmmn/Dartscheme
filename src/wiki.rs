@@ -259,12 +259,20 @@ pub fn merge(matches: &mut Vec<Match>, rows: &[Row]) {
         m.round = r.round;
         m.session = r.session;
         m.order = r.order;
-        m.avg1 = a1;
-        m.avg2 = a2;
         let need = best_of(r.round) / 2 + 1;
         let (x, y) = (s1.unwrap_or(0), s2.unwrap_or(0));
         let done = x >= need || y >= need;
+        if m.status == Status::Finished && !done {
+            // Uitslag kwam al binnen via de liveblog; Wikipedia loopt nog achter
+            if m.avg1.is_none() {
+                m.avg1 = a1;
+                m.avg2 = a2;
+            }
+            continue;
+        }
         let started = x + y > 0 || !sets.is_empty();
+        m.avg1 = a1;
+        m.avg2 = a2;
         m.status = if done {
             Status::Finished
         } else if started {
