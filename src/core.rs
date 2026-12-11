@@ -40,6 +40,9 @@ pub struct Store {
     pub states: HashMap<String, (Status, u8, u8)>,
     #[serde(default)]
     pub reminded: Vec<String>,
+    /// Live stand als Live Update (Android 16 / Samsung Now Bar)
+    #[serde(default = "d_true")]
+    pub now_bar: bool,
 }
 
 impl Default for Store {
@@ -208,6 +211,16 @@ pub struct Note {
     pub live: bool,
     /// knop "Kijk op Viaplay" tonen
     pub watch: bool,
+    /// Doorlopende live-stand (Now Bar): korte tekst voor de statusbalk
+    pub ongoing: Option<String>,
+    /// Melding met dit id weghalen
+    pub cancel: bool,
+}
+
+pub const NOW_ID: i32 = 4242;
+
+fn note(id: i32, title: String, body: String, live: bool, watch: bool) -> Note {
+    Note { id, title, body, live, watch, ongoing: None, cancel: false }
 }
 
 pub fn score(m: &Match) -> String {
@@ -215,15 +228,19 @@ pub fn score(m: &Match) -> String {
 }
 
 /// Achtergrondcontrole. Geeft (seconden tot volgende controle, 0 = stoppen) en meldingen.
-pub fn check(dir: &Path) -> (i64, Vec<Note>) {
+pub fn check(dir: &Path, widgets: bool) -> (i64, Vec<Note>) {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut store = load_store(dir);
     let mut cache = load_cache(dir);
-    let any = !store.players.is_empty() || !store.matches.is_empty() || store.notify_all_results;
-    if !any {
-        return (0, vec![]);
+    let notify = !store.players.is_empty() || !store.matches.is_empty() || store.notify_all_results;
+    let display = widgets || store.now_bar;
+    if !notify && !display {
+        let mut off = note(NOW_ID, String::new(), String::new(), true, false);
+        off.cancel = true;
+        return (0, vec![off]);
     }
-    let fetched = refresh(dir, &mut store, &mut cache, true).is_ok();
+    // Net ververst door de app? Dan niet opnieuw ophalen.
+    let fetched = if now() - cache.updated < 45 { true } else { refresh(dir, &mut store, &mut cache, true).is_ok() };
     let t = now();
     let mut notes = Vec::new();
 
@@ -239,17 +256,11 @@ pub fn check(dir: &Path) -> (i64, Vec<Note>) {
             let at = est - store.lead as i64 * 60;
             if t >= at && t < est + 3600 {
                 let mins = ((est - t).max(0) + 59) / 60;
-                notes.push(Note {
-                    id: nid(&format!("r{key}")),
-                    title: format!("🎯 {} – {}", m.p1, m.p2),
-                    body: if mins > 0 {
+                notes.push(note(nid(&format!("r{key}")), format!("🎯 {} – {}", m.p1, m.p2), if mins > 0 {
                         format!("{} · verwacht over ± {} min ({})", round_name(m.round), mins, crate::fmt_time(est))
                     } else {
                         format!("{} · kan elk moment beginnen", round_name(m.round))
-                    },
-                    live: false,
-                    watch: true,
-                });
+                    }, false, true));
                 store.reminded.push(key.clone());
             }
         }
@@ -264,33 +275,15 @@ pub fn check(dir: &Path) -> (i64, Vec<Note>) {
         let prev_status = prev.map(|p| p.0).unwrap_or(Status::Upcoming);
         if store.notify_live || !followed {
             match m.status {
-                Status::Live if followed && prev_status == Status::Upcoming => notes.push(Note {
-                    id: nid(&format!("l{key}")),
-                    title: format!("🔴 Begonnen: {} – {}", m.p1, m.p2),
-                    body: format!("{} · eerste tot {} sets", round_name(m.round), crate::model::best_of(m.round) / 2 + 1),
-                    live: true,
-                    watch: true,
-                }),
-                Status::Live if followed && store.notify_sets && prev.is_some() => notes.push(Note {
-                    id: nid(&format!("l{key}")),
-                    title: "Setstand".into(),
-                    body: score(m),
-                    live: true,
-                    watch: true,
-                }),
+                Status::Live if followed && prev_status == Status::Upcoming => notes.push(note(nid(&format!("l{key}")), format!("🔴 Begonnen: {} – {}", m.p1, m.p2), format!("{} · eerste tot {} sets", round_name(m.round), crate::model::best_of(m.round) / 2 + 1), true, true)),
+                Status::Live if followed && store.notify_sets && prev.is_some() => notes.push(note(nid(&format!("l{key}")), "Setstand".into(), score(m), true, true)),
                 Status::Finished if prev_status != Status::Finished && prev.is_some() || (prev.is_none() && followed && m.start.map_or(false, |s| t - s < 6 * 3600)) => {
                     let w = match m.winner {
                         1 => format!("{} wint", m.p1),
                         2 => format!("{} wint", m.p2),
                         _ => "Afgelopen".into(),
                     };
-                    notes.push(Note {
-                        id: nid(&format!("l{key}")),
-                        title: format!("🏁 {w}"),
-                        body: format!("{} · {}", score(m), round_name(m.round)),
-                        live: true,
-                        watch: false,
-                    })
+                    notes.push(note(nid(&format!("l{key}")), format!("🏁 {w}"), format!("{} · {}", score(m), round_name(m.round)), true, false))
                 }
                 _ => {}
             }
@@ -304,6 +297,19 @@ pub fn check(dir: &Path) -> (i64, Vec<Note>) {
         let x = x.max(t + 60);
         next = Some(next.map_or(x, |n| n.min(x)));
     };
+    // Widgets en Now Bar: vaak tijdens live partijen, rustig in een sessie, anders tot de volgende sessie
+    if display {
+        let live = cache.matches.iter().any(|m| m.status == Status::Live);
+        let active = schedule::sessions().iter().any(|s| t >= s.start - 900 && t < s.start + 7 * 3600)
+            && cache.matches.iter().any(|m| m.status == Status::Upcoming && m.session > 0 && m.session <= t + 900 && t < m.session + 7 * 3600);
+        if live {
+            cand(t + 90);
+        } else if active {
+            cand(t + 180);
+        } else if let Some(s) = schedule::sessions().iter().map(|s| s.start).find(|&s| s > t) {
+            cand(s - 300);
+        }
+    }
     let mut has_upcoming_for = std::collections::HashSet::new();
     for m in cache.matches.iter().filter(|m| is_followed(&store, m)) {
         match m.status {
@@ -344,7 +350,41 @@ pub fn check(dir: &Path) -> (i64, Vec<Note>) {
     }
     save_store(dir, &store);
     write_widget(dir, &cache, &store);
+    notes.push(now_bar(&store, &cache));
     (next.map(|n| n - t).unwrap_or(0), notes)
+}
+
+/// Live Update voor de Now Bar: gevolgde live partij, anders de eerste live partij.
+pub fn now_bar(store: &Store, cache: &Cache) -> Note {
+    let mut live: Vec<&Match> = cache.matches.iter().filter(|m| m.status == Status::Live).collect();
+    live.sort_by_key(|m| (!is_followed(store, m), m.session, m.order));
+    match live.first() {
+        Some(m) if store.now_bar => {
+            let (a, b) = (m.s1.unwrap_or(0), m.s2.unwrap_or(0));
+            let legs = match (m.l1, m.l2) {
+                (Some(x), Some(y)) => format!("Legs {x}–{y} · "),
+                _ => String::new(),
+            };
+            let avg = match (&m.avg1, &m.avg2) {
+                (Some(x), Some(y)) => format!(" · gem. {x} – {y}"),
+                _ => String::new(),
+            };
+            let mut n = note(
+                NOW_ID,
+                format!("{} {a} – {b} {}", crate::bracket::last(&m.p1), crate::bracket::last(&m.p2)),
+                format!("{legs}{}{avg}", round_name(m.round)),
+                true,
+                true,
+            );
+            n.ongoing = Some(format!("{a}-{b}"));
+            n
+        }
+        _ => {
+            let mut n = note(NOW_ID, String::new(), String::new(), true, false);
+            n.cancel = true;
+            n
+        }
+    }
 }
 
 pub fn toggle_match(store: &mut Store, p1: &str, p2: &str) {

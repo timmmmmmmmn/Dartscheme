@@ -445,6 +445,7 @@ fn render(ui: &AppWindow, ctx: &mut Ctx) {
     app.set_n_live(ctx.store.notify_live);
     app.set_n_sets(ctx.store.notify_sets);
     app.set_n_all(ctx.store.notify_all_results);
+    app.set_n_nowbar(ctx.store.now_bar);
 
     app.set_updated(if ctx.cache.updated == 0 { "Nog niet bijgewerkt".into() } else { format!("Bijgewerkt om {}", fmt_time(ctx.cache.updated)).into() });
 
@@ -655,12 +656,10 @@ fn check_update(weak: &slint::Weak<AppWindow>, ctx: &Shared, manual: bool) {
     });
 }
 
-fn reschedule(store: &Store) {
-    if store.players.is_empty() && store.matches.is_empty() && !store.notify_all_results {
-        platform::cancel_check();
-    } else {
-        platform::schedule_check(3_000);
-    }
+/// De achtergrondcontrole bepaalt zelf of en wanneer hij weer moet draaien
+/// (meldingen, widgets, Now Bar); buiten sessies slaapt hij tot de volgende sessie.
+fn reschedule(_store: &Store) {
+    platform::schedule_check(3_000);
 }
 
 pub fn run(dir: PathBuf) {
@@ -819,7 +818,7 @@ pub fn run(dir: PathBuf) {
         app.on_settings_changed(move || {
             let Some(ui) = w.upgrade() else { return };
             let a = ui.global::<App>();
-            let (lead, nl, ns, na) = (a.get_lead().max(1) as u32, a.get_n_live(), a.get_n_sets(), a.get_n_all());
+            let (lead, nl, ns, na, nb) = (a.get_lead().max(1) as u32, a.get_n_live(), a.get_n_sets(), a.get_n_all(), a.get_n_nowbar());
             let mut x = lock(&c);
             let dir = x.dir.clone();
             x.store = core::update_store(&dir, |s| {
@@ -830,6 +829,7 @@ pub fn run(dir: PathBuf) {
                 s.notify_live = nl;
                 s.notify_sets = ns;
                 s.notify_all_results = na;
+                s.now_bar = nb;
             });
             reschedule(&x.store);
             render(&ui, &mut x);

@@ -83,6 +83,7 @@ export global App {
     in-out property <bool> n-live: true;
     in-out property <bool> n-sets: false;
     in-out property <bool> n-all: false;
+    in-out property <bool> n-nowbar: true;
 
     callback refresh();
     callback select-day(int);
@@ -1239,6 +1240,7 @@ component Info inherits Scroller {
                 SettingRow { k: "Begin en uitslag"; on <=> App.n-live; toggled => { App.settings-changed(); } }
                 SettingRow { k: "Elke setstand"; on <=> App.n-sets; toggled => { App.settings-changed(); } }
                 SettingRow { k: "Alle uitslagen"; on <=> App.n-all; toggled => { App.settings-changed(); } }
+                SettingRow { k: "Live stand in Now Bar"; on <=> App.n-nowbar; toggled => { App.settings-changed(); } }
                 VerticalLayout {
                     padding: 16px;
                     padding-left: 18px;
@@ -1771,6 +1773,12 @@ export component AppWindow inherits Window {
                 font-family: T.font;
                 font-weight: 700;
                 font-size: 18px;
+            }
+            RoundButton {
+                x: parent.width - 2 * self.width - 22px;
+                icon: "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15";
+                active: App.loading;
+                clicked => { if (!App.loading) { App.refresh(); } }
             }
             RoundButton {
                 x: parent.width - self.width - 14px;

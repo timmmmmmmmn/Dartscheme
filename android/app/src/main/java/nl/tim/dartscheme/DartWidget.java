@@ -40,6 +40,14 @@ public class DartWidget extends AppWidgetProvider {
         refresh(context, goAsync());
     }
 
+    static boolean hasWidgets(Context c) {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        for (Class<?> k : new Class<?>[]{DartWidget.class, WidgetNext.class, WidgetSquare.class, WidgetBig.class}) {
+            if (m.getAppWidgetIds(new ComponentName(c, k)).length > 0) return true;
+        }
+        return false;
+    }
+
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager mgr, int id, Bundle opts) {
         renderAll(context);
@@ -48,6 +56,8 @@ public class DartWidget extends AppWidgetProvider {
     static void refresh(Context context, PendingResult pr) {
         final Context c = context.getApplicationContext();
         renderAll(c);
+        // start de slimme verversing; Rust bepaalt daarna zelf wanneer de volgende nodig is
+        Notifier.scheduleCheck(c, 5_000L);
         new Thread(() -> {
             try {
                 nativeRefresh(c.getFilesDir().getAbsolutePath());

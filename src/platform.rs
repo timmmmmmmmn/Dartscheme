@@ -144,19 +144,30 @@ pub extern "system" fn Java_nl_tim_dartscheme_AlarmReceiver_nativeCheck<'l>(
     mut env: JNIEnv<'l>,
     _class: JClass<'l>,
     dir: JString<'l>,
+    widgets: jni::sys::jboolean,
 ) -> jni::sys::jobjectArray {
     let dir: String = match env.get_string(&dir) {
         Ok(s) => s.into(),
         Err(_) => return std::ptr::null_mut(),
     };
     let (delay, notes) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        crate::core::check(std::path::Path::new(&dir))
+        crate::core::check(std::path::Path::new(&dir), widgets != 0)
     }))
     .unwrap_or((900, vec![]));
     let mut v = vec![delay.to_string()];
     for n in notes {
         v.push(n.id.to_string());
         v.push(n.title);
+        if n.cancel {
+            v.push(String::new());
+            v.push("4".into());
+            continue;
+        }
+        if let Some(short) = n.ongoing {
+            v.push(format!("{}\u{1}{}", n.body, short));
+            v.push("3".into());
+            continue;
+        }
         v.push(n.body);
         v.push(if n.watch { "2".into() } else if n.live { "1".into() } else { "0".into() });
     }

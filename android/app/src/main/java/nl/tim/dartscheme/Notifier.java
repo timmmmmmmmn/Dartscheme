@@ -23,6 +23,7 @@ import java.io.OutputStream;
 public final class Notifier {
     static final String CH_REMIND = "wk_herinnering";
     static final String CH_LIVE = "wk_live";
+    static final String CH_NOW = "wk_nowbar";
     static final String ACTION_CHECK = "nl.tim.dartscheme.CHECK";
 
     private Notifier() {}
@@ -39,6 +40,51 @@ public final class Notifier {
             l.setDescription("Begin, setstanden en uitslagen");
             nm.createNotificationChannel(l);
         }
+        if (nm.getNotificationChannel(CH_NOW) == null) {
+            NotificationChannel n = new NotificationChannel(CH_NOW, "Live stand (Now Bar)", NotificationManager.IMPORTANCE_DEFAULT);
+            n.setDescription("Doorlopende stand van de partij die nu bezig is");
+            n.setSound(null, null);
+            n.enableVibration(false);
+            n.setShowBadge(false);
+            nm.createNotificationChannel(n);
+        }
+    }
+
+    /**
+     * Doorlopende live stand als Android 16 Live Update. One UI 8 toont die in de Now Bar en als chip
+     * in de statusbalk. De extras werken ook met compileSdk 35; oudere Android negeert ze.
+     */
+    public static void showLive(Context c, int id, String title, String body, String shortText) {
+        ensureChannels(c);
+        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        PendingIntent pi = PendingIntent.getActivity(c, 0, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent vp = PendingIntent.getActivity(c, 2, viaplayIntent(c),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        android.os.Bundle ex = new android.os.Bundle();
+        ex.putBoolean("android.requestPromotedOngoing", true);
+        if (!shortText.isEmpty()) ex.putString("android.shortCriticalText", shortText);
+        Notification n = new Notification.Builder(c, CH_NOW)
+                .setSmallIcon(R.drawable.ic_stat_dart)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setContentIntent(pi)
+                .addAction(new Notification.Action.Builder(null, "Kijk op Viaplay", vp).build())
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setCategory(Notification.CATEGORY_EVENT)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addExtras(ex)
+                .build();
+        try {
+            c.getSystemService(NotificationManager.class).notify(id, n);
+        } catch (SecurityException ignored) { }
+    }
+
+    public static void cancel(Context c, int id) {
+        c.getSystemService(NotificationManager.class).cancel(id);
     }
 
     static final String VIAPLAY = "com.viaplay.android";
