@@ -377,12 +377,13 @@ pub fn now_bar(store: &Store, cache: &Cache) -> Note {
             };
             let mut n = note(
                 NOW_ID,
-                format!("{} {} {a} – {b} {} {}", flag(&m.p1), crate::bracket::last(&m.p1), crate::bracket::last(&m.p2), flag(&m.p2)).trim().to_string(),
+                format!("{} – {}", crate::bracket::last(&m.p1), crate::bracket::last(&m.p2)),
                 format!("{} – {}\n{legs}{}{avg}", who(&m.p1), who(&m.p2), round_name(m.round)),
                 true,
                 true,
             );
-            n.ongoing = Some(format!("{a}-{b}"));
+            // statusbalk-chip en tweede regel van de Now Bar: vlag, stand, vlag
+            n.ongoing = Some(format!("{} {a}-{b} {}", flag(&m.p1), flag(&m.p2)).trim().to_string());
             n
         }
         _ => {
