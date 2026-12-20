@@ -77,3 +77,34 @@ fn parse_pdcflag() {
     assert_eq!(ms[0].winner, 1);
     assert_eq!(ms[2].status, dartscheme::model::Status::Upcoming);
 }
+
+#[test]
+fn bracket_result() {
+    let w = r#"{{hidden begin|expanded=yes|title=Sunday, 20 December 2026}}
+{| class="wikitable"
+|+ '''Afternoon session (12:30 [[Greenwich Mean Time|GMT]])'''
+|-
+| '''67''' || rowspan="4" | 2 || {{PDCFlag|Jack Drayton|avg=99.12}} ||  || {{PDCFlag|Jeffrey de Graaf|avg=91.79}} ||  ||  ||  ||  || 
+|}
+==Draw==
+===First quarter===
+====Section 2====
+{{#invoke:bracket|16TeamBracket
+| RD2-seed03 = Q
+| RD2-team03 = {{PDCFlag|Jack Drayton|avg=99.12}}
+| RD2-score03= 3
+| RD2-seed04 = &nbsp;
+| RD2-team04 = {{PDCFlag|Jeffrey de Graaf|avg=91.79}}
+| RD2-score04= 2
+| RD3-team01 = {{PDCFlag||avg=}}
+| RD3-team02 = {{PDCFlag|Jack Drayton|avg=}}
+}}"#;
+    let mut rows = dartscheme::wiki::parse(w);
+    rows.extend(dartscheme::wiki::parse_bracket(w));
+    let mut ms = vec![];
+    dartscheme::wiki::merge(&mut ms, &rows);
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].status, dartscheme::model::Status::Finished);
+    assert_eq!((ms[0].s1, ms[0].s2, ms[0].winner), (Some(3), Some(2), 1));
+    assert_eq!(ms[0].avg1.as_deref(), Some("99.12"));
+}

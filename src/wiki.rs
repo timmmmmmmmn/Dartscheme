@@ -33,7 +33,9 @@ pub fn fetch(a: &ureq::Agent) -> Result<Vec<Row>, String> {
                 let body = r.into_string().map_err(|e| e.to_string())?;
                 let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
                 if let Some(w) = v["parse"]["wikitext"].as_str() {
-                    return Ok(parse(w));
+                    let mut rows = parse(w);
+                    rows.extend(parse_bracket(w));
+                    return Ok(rows);
                 }
                 err = v["error"]["code"].as_str().unwrap_or("onbekend").to_string();
             }
@@ -291,12 +293,87 @@ pub fn parse(w: &str) -> Vec<Row> {
     out
 }
 
+/// Uitslagen uit het speelschema (de "Draw"-sectie). Die wordt vaak eerder bijgewerkt dan
+/// de schematabellen. Rijen hebben session = 0 en vullen alleen uitslagen aan.
+pub fn parse_bracket(w: &str) -> Vec<Row> {
+    use std::collections::BTreeMap;
+    let mut out = Vec::new();
+    let mut offset = 0u8;
+    let mut block: BTreeMap<(u8, u8), (String, Option<String>, Option<u8>)> = BTreeMap::new();
+    let flush = |block: &mut BTreeMap<(u8, u8), (String, Option<String>, Option<u8>)>, offset: u8, out: &mut Vec<Row>| {
+        for (&(rd, n), a) in block.iter() {
+            if n % 2 == 0 {
+                continue;
+            }
+            let Some(b) = block.get(&(rd, n + 1)) else { continue };
+            if a.0.is_empty() || b.0.is_empty() {
+                continue;
+            }
+            let round = rd + offset;
+            out.push(Row {
+                round,
+                session: 0,
+                order: 0,
+                p1: a.0.clone(),
+                p2: b.0.clone(),
+                s1: a.2,
+                s2: b.2,
+                avg1: a.1.clone(),
+                avg2: b.1.clone(),
+                sets: Vec::new(),
+                bold: 0,
+            });
+        }
+        block.clear();
+    };
+    for raw in w.lines() {
+        let line = raw.trim();
+        if line.starts_with("==") {
+            flush(&mut block, offset, &mut out);
+            let h = line.trim_matches('=').trim().to_lowercase();
+            if h.starts_with("final") {
+                offset = 4;
+            } else if h.starts_with("section") || h.contains("quarter") {
+                offset = 0;
+            }
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("| RD").or_else(|| line.strip_prefix("|RD")) else { continue };
+        let Some((key, val)) = rest.split_once('=') else { continue };
+        let key = key.trim();
+        let Some((rd, field)) = key.split_once('-') else { continue };
+        let Ok(rd) = rd.parse::<u8>() else { continue };
+        let (kind, num) = field.split_at(field.find(|c: char| c.is_ascii_digit()).unwrap_or(field.len()));
+        let Ok(n) = num.parse::<u8>() else { continue };
+        let e = block.entry((rd, n)).or_insert((String::new(), None, None));
+        match kind {
+            "team" => {
+                if let Some((name, avg, _)) = player_tpl(val) {
+                    e.0 = name;
+                    e.1 = avg;
+                }
+            }
+            "score" => e.2 = strip_templates(val).replace("'''", "").trim().parse().ok(),
+            _ => {}
+        }
+    }
+    flush(&mut block, offset, &mut out);
+    out
+}
+
 /// Verwerk de rijen in de wedstrijdlijst.
 pub fn merge(matches: &mut Vec<Match>, rows: &[Row]) {
     for r in rows {
         let idx = matches.iter().position(|m| {
             (same_player(&m.p1, &r.p1) && same_player(&m.p2, &r.p2)) || (same_player(&m.p1, &r.p2) && same_player(&m.p2, &r.p1))
         });
+        if r.session == 0 {
+            // Uitslag uit het speelschema: alleen een bestaande, nog niet afgeronde partij aanvullen
+            if let Some(i) = idx {
+                apply_result(&mut matches[i], r);
+            }
+            continue;
+        }
         let m = match idx {
             Some(i) => &mut matches[i],
             None => {
@@ -350,5 +427,30 @@ pub fn merge(matches: &mut Vec<Match>, rows: &[Row]) {
         if m.start.is_none() && done {
             m.start = Some(m.session);
         }
+    }
+}
+
+fn apply_result(m: &mut Match, r: &Row) {
+    if m.status == Status::Finished || m.round != r.round {
+        return;
+    }
+    let swap = same_player(&m.p1, &r.p2) && !same_player(&m.p1, &r.p1);
+    let (mut x, mut y, mut a1, mut a2) = (r.s1.unwrap_or(0), r.s2.unwrap_or(0), r.avg1.clone(), r.avg2.clone());
+    if swap {
+        std::mem::swap(&mut x, &mut y);
+        std::mem::swap(&mut a1, &mut a2);
+    }
+    let need = best_of(r.round) / 2 + 1;
+    if x < need && y < need {
+        return;
+    }
+    m.status = Status::Finished;
+    m.s1 = Some(x);
+    m.s2 = Some(y);
+    m.winner = if x > y { 1 } else { 2 };
+    m.avg1 = a1;
+    m.avg2 = a2;
+    if m.start.is_none() {
+        m.start = Some(m.session);
     }
 }
