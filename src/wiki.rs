@@ -102,7 +102,51 @@ fn strip_templates(s: &str) -> String {
     out
 }
 
+/// Speler uit een sjabloon zoals {{PDCFlag|Naam|avg=98.67|b=1}} of {{flagathlete|[[Link|Naam]]|NED}}
+fn player_tpl(cell: &str) -> Option<(String, Option<String>, bool)> {
+    let i = cell.find("{{")?;
+    let rest = &cell[i + 2..];
+    let inner = &rest[..rest.find("}}")?];
+    let (kind, args) = inner.split_once('|')?;
+    let kind = kind.trim().to_lowercase();
+    if !kind.contains("flag") {
+        return None;
+    }
+    // Splits op '|' buiten [[...]]
+    let mut toks = Vec::new();
+    let mut buf = String::new();
+    let mut depth = 0i32;
+    for c in args.chars() {
+        match c {
+            '[' => { depth += 1; buf.push(c); }
+            ']' => { depth -= 1; buf.push(c); }
+            '|' if depth <= 0 => toks.push(std::mem::take(&mut buf)),
+            _ => buf.push(c),
+        }
+    }
+    toks.push(buf);
+    let (mut name, mut avg, mut bold) = (String::new(), None, cell.contains("'''"));
+    for t in &toks {
+        let t = t.trim();
+        if let Some(v) = t.strip_prefix("avg=") {
+            let v = v.trim();
+            if v.parse::<f32>().is_ok() {
+                avg = Some(v.to_string());
+            }
+        } else if let Some(v) = t.strip_prefix("b=") {
+            bold |= v.trim() == "1";
+        } else if name.is_empty() && !t.is_empty() && !t.contains('=') {
+            let n = t.trim_start_matches("[[").trim_end_matches("]]");
+            name = n.rsplit('|').next().unwrap_or(n).trim().to_string();
+        }
+    }
+    (!name.is_empty()).then_some((name, avg, bold))
+}
+
 fn player(cell: &str) -> (String, Option<String>, bool) {
+    if let Some(p) = player_tpl(cell) {
+        return p;
+    }
     let bold = cell.contains("'''");
     let c = strip_templates(&cell.replace("'''", ""));
     let c = c.split("<ref").next().unwrap_or("").to_string();
@@ -160,6 +204,28 @@ fn round_of(cell: &str) -> Option<u8> {
     }
 }
 
+/// Splits een tabelrij op "||", maar niet binnen {{...}} of [[...]]
+fn split_cells(line: &str) -> Vec<&str> {
+    let b = line.as_bytes();
+    let (mut out, mut start, mut depth, mut i) = (Vec::new(), 0, 0i32, 0);
+    while i < b.len() {
+        match b[i] {
+            b'{' | b'[' if b.get(i + 1) == Some(&b[i]) => { depth += 1; i += 2; continue; }
+            b'}' | b']' if b.get(i + 1) == Some(&b[i]) => { depth -= 1; i += 2; continue; }
+            b'|' if depth <= 0 && b.get(i + 1) == Some(&b'|') => {
+                out.push(line[start..i].trim());
+                i += 2;
+                start = i;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push(line[start..].trim());
+    out
+}
+
 pub fn parse(w: &str) -> Vec<Row> {
     let mut out = Vec::new();
     let mut date: Option<(u32, u32)> = None;
@@ -186,7 +252,7 @@ pub fn parse(w: &str) -> Vec<Row> {
             continue;
         }
         let Some(ses) = session else { continue };
-        let cells: Vec<&str> = line[1..].split("||").map(|c| c.trim()).collect();
+        let cells: Vec<&str> = split_cells(&line[1..]);
         if cells.len() < 4 || cells[0].replace("'''", "").trim().parse::<u32>().is_err() {
             continue;
         }
@@ -270,40 +336,18 @@ pub fn merge(matches: &mut Vec<Match>, rows: &[Row]) {
             }
             continue;
         }
-        let started = x + y > 0 || !sets.is_empty();
-        m.avg1 = a1;
-        m.avg2 = a2;
-        m.status = if done {
-            Status::Finished
-        } else if started {
-            Status::Live
-        } else {
-            Status::Upcoming
-        };
-        if m.status != Status::Upcoming {
-            m.s1 = Some(x);
-            m.s2 = Some(y);
-        } else {
-            m.s1 = None;
-            m.s2 = None;
-        }
-        m.winner = if done {
-            if x > y { 1 } else { 2 }
-        } else if bold > 0 && started && false {
-            bold
-        } else {
-            0
-        };
-        if m.status == Status::Live {
-            let cur = sets.get((x + y) as usize).copied();
-            m.l1 = cur.map(|c| c.0);
-            m.l2 = cur.map(|c| c.1);
-        } else {
-            m.l1 = None;
-            m.l2 = None;
-        }
-        m.sets = sets;
-        if m.start.is_none() && m.status != Status::Upcoming {
+        // Geen live-standen: alleen gespeeld of nog te spelen
+        let _ = bold;
+        m.avg1 = if done { a1 } else { None };
+        m.avg2 = if done { a2 } else { None };
+        m.status = if done { Status::Finished } else { Status::Upcoming };
+        m.s1 = if done { Some(x) } else { None };
+        m.s2 = if done { Some(y) } else { None };
+        m.winner = if done { if x > y { 1 } else { 2 } } else { 0 };
+        m.l1 = None;
+        m.l2 = None;
+        m.sets = if done { sets } else { Vec::new() };
+        if m.start.is_none() && done {
             m.start = Some(m.session);
         }
     }

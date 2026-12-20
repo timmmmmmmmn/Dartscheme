@@ -103,74 +103,13 @@ pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-/// Haal uitslagen/schema op (Wikipedia) en live standen (BBC-liveblog en de live-score-dienst
-/// achter Dartsnieuws.com), en verwerk alles in de cache.
+/// Haal uitslagen en schema op (Wikipedia) en verwerk ze in de cache.
 pub fn refresh(dir: &Path, _store: &mut Store, cache: &mut Cache, _full: bool) -> Result<(), String> {
-    let a = crate::http::agent();
-    let t = now();
-    let wiki = crate::wiki::fetch(&a);
-    if let Ok(rows) = &wiki {
-        crate::wiki::merge(&mut cache.matches, rows);
-    }
-    let games = crate::live::games(&a);
-    if let Ok(g) = &games {
-        crate::live::apply_games(&mut cache.matches, g);
-    }
-    let in_session = schedule::sessions().iter().any(|s| t >= s.start - 1800 && t < s.start + 7 * 3600);
-    let bbc = if in_session || cache.matches.iter().any(|m| m.status == Status::Live) {
-        crate::live::bbc(&mut cache.matches, t)
-    } else {
-        Ok(0)
-    };
-    if let Err(e) = &games {
-        log::warn!("live-scores: {e}");
-    }
-    if let Err(e) = &bbc {
-        log::warn!("bbc: {e}");
-    }
-    // Zonder live-bron: schatten welke partij bezig is
-    if games.is_err() && !matches!(bbc, Ok(n) if n > 0) {
-        infer_live(&mut cache.matches, t);
-    }
-    if wiki.is_err() && games.is_err() && bbc.is_err() {
-        return Err(wiki.err().unwrap_or_default());
-    }
-    cache.updated = t;
+    let rows = crate::wiki::fetch(&crate::http::agent())?;
+    crate::wiki::merge(&mut cache.matches, &rows);
+    cache.updated = now();
     save_cache(dir, cache);
     Ok(())
-}
-
-/// Wikipedia loopt achter: in een lopende sessie is de eerste niet-afgeronde partij
-/// (op volgorde) vrijwel zeker bezig. Die markeren we als live.
-pub fn infer_live(matches: &mut [Match], t: i64) {
-    let mut sessions: Vec<i64> = matches.iter().map(|m| m.session).filter(|s| *s > 0 && *s <= t && t < s + 7 * 3600).collect();
-    sessions.sort();
-    sessions.dedup();
-    for s in sessions {
-        if matches.iter().any(|m| m.session == s && m.status == Status::Live) {
-            continue;
-        }
-        let idx = matches
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.session == s && m.status == Status::Upcoming)
-            .min_by_key(|(_, m)| m.order)
-            .map(|(i, _)| i);
-        // alleen als alle eerdere partijen in die sessie klaar zijn
-        if let Some(i) = idx {
-            let ord = matches[i].order;
-            let earlier_done = matches.iter().filter(|m| m.session == s && m.order < ord).all(|m| m.status == Status::Finished);
-            if earlier_done {
-                let m = &mut matches[i];
-                m.status = Status::Live;
-                m.s1 = Some(m.s1.unwrap_or(0));
-                m.s2 = Some(m.s2.unwrap_or(0));
-                if m.start.is_none() {
-                    m.start = Some(t);
-                }
-            }
-        }
-    }
 }
 
 pub fn refresh_news(cache: &mut Cache) -> Result<(), String> {

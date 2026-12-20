@@ -10,7 +10,6 @@ pub mod platform;
 pub mod schedule;
 pub mod http;
 pub mod wiki;
-pub mod live;
 pub mod update;
 
 use crate::core::{now, Cache, Store};

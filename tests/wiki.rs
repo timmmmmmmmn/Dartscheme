@@ -43,7 +43,37 @@ fn parse_schedule() {
     assert_eq!(rows[4].round, 7);
     let mut ms = vec![];
     dartscheme::wiki::merge(&mut ms, &rows);
-    assert_eq!(ms[2].status, dartscheme::model::Status::Live);
-    assert_eq!(ms[2].l1, Some(1));
+    assert_eq!(ms[2].status, dartscheme::model::Status::Upcoming);
+    assert_eq!(ms[2].s1, None);
     assert_eq!(ms[0].status, dartscheme::model::Status::Finished);
+}
+
+#[test]
+fn parse_pdcflag() {
+    let w = r#"{{hidden begin|expanded=yes|title=Friday, 11 December 2026}}
+{| class="wikitable"
+|+ '''Evening session (19:00 [[Greenwich Mean Time|GMT]])'''
+|-
+| '''01''' || rowspan="4" | 1 || {{PDCFlag|Joe Cullen|avg=96.96|b=1}} || {{dart score|3|1}} || {{PDCFlag|Tommy Morris|avg=91.54}} || {{dart score|3|2}} || {{dart score|3|0}} || {{dart score|1|3}} || {{dart score|3|0}} || {{n/a}}
+|-
+| '''02''' || '{{PDCFlag|Max Hopp||avg= 97.73|b=1}} || {{dart score|3|2}} || {{PDCFlag|Greg Ritchie|avg=93.94|flag=SCO}} || {{dart score|1|3}}
+|-
+| '''03''' || {{PDCFlag|Gary Anderson|avg=}} ||  || {{PDCFlag|Michael Smith|avg=}} || || || || ||
+|}"#;
+    let rows = dartscheme::wiki::parse(w);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].p1, "Joe Cullen");
+    assert_eq!(rows[0].avg1.as_deref(), Some("96.96"));
+    assert_eq!(rows[0].bold, 1);
+    assert_eq!(rows[0].s1, Some(3));
+    assert_eq!(rows[1].p1, "Max Hopp");
+    assert_eq!(rows[1].avg1.as_deref(), Some("97.73"));
+    assert_eq!(rows[1].p2, "Greg Ritchie");
+    assert_eq!(rows[2].p2, "Michael Smith");
+    assert_eq!(rows[2].s1, None);
+    let mut ms = vec![];
+    dartscheme::wiki::merge(&mut ms, &rows);
+    assert_eq!(ms[0].status, dartscheme::model::Status::Finished);
+    assert_eq!(ms[0].winner, 1);
+    assert_eq!(ms[2].status, dartscheme::model::Status::Upcoming);
 }

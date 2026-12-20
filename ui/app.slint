@@ -491,15 +491,6 @@ component Home inherits Scroller {
 
         Hero { }
 
-        if App.live.length > 0: HorizontalLayout {
-            padding-top: 26px;
-            padding-bottom: 10px;
-            padding-left: 4px;
-            Text { text: "Nu live"; color: T.text; font-family: T.font; font-weight: 700; font-size: 22px; vertical-alignment: center; horizontal-stretch: 1; }
-            WatchButton { label: "Kijken"; live: true; }
-        }
-        if App.live.length > 0: MatchGroup { items: App.live; }
-
         if App.mine.length > 0: Header { text: "Jouw partijen"; }
         if App.mine.length > 0: MatchGroup { items: App.mine; sub: true; }
 
